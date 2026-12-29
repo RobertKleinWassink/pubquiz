@@ -46,7 +46,7 @@
         </div>
         <div id="sync-label" class="text-xs text-amber-300">Sync: Lokaal (stel Apps Script URL in voor losse telefoons)</div>
       </div>
-      <div class="flex flex-wrap gap-2">
+      <div id="nav-buttons" class="flex flex-wrap gap-2">
         <button type="button" data-view="host" class="nav-btn px-3 py-2 rounded-xl text-sm font-bold bg-amber-500 text-slate-950">Spelleider</button>
         <button type="button" data-view="screen" class="nav-btn px-3 py-2 rounded-xl text-sm font-bold bg-slate-800 text-slate-200">Groot Scherm</button>
         <button type="button" data-view="play" class="nav-btn px-3 py-2 rounded-xl text-sm font-bold bg-slate-800 text-slate-200">Teamtelefoon</button>
@@ -173,7 +173,8 @@
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-300 mb-1">Aantal vragen (actieve set)</label>
-            <input id="cfg-question-count" type="number" min="1" max="50" value="5" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono" />
+            <input id="cfg-question-count" type="number" min="1" max="50" value="10" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono" />
+            <div id="cfg-bank-info" class="text-[11px] text-slate-400 mt-1">Beschikbaar in bank: 12 vragen</div>
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-300 mb-1">Moeilijkheidsgraad</label>
@@ -241,6 +242,7 @@
       'use strict';
       var DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwVEEWBt0DNFOa6DYrwRxu6UaiACTmkyRXz2E9rrlRntv9jpDKZGOEnxwp432_nqLp2/exec';
       var CATEGORIES = ['Algemeen', 'Muziek', 'Sport', 'Geschiedenis', 'Wetenschap', 'Geografie', 'Film & TV'];
+      var MAX_QUESTIONS = 50;
 
       var params = new URLSearchParams(window.location.search);
       var gameCode = (params.get('game') || 'QUIZ26').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || 'QUIZ26';
@@ -255,7 +257,12 @@
         { id: 'q4', category: 'Sport', difficulty: 'Makkelijk', text: 'Wat is de standaarddiameter van een moderne tafeltennisbal?', options: ['38 mm', '40 mm', '42 mm', '44 mm'], correct: 'B' },
         { id: 'q5', category: 'Muziek', difficulty: 'Gemiddeld', text: 'Welke band bracht in 1979 het album The Wall uit?', options: ['Queen', 'Pink Floyd', 'Led Zeppelin', 'Dire Straits'], correct: 'B' },
         { id: 'q6', category: 'Film & TV', difficulty: 'Moeilijk', text: 'Wie schreef de roman 1984?', options: ['Aldous Huxley', 'George Orwell', 'Ray Bradbury', 'H.G. Wells'], correct: 'B' },
-        { id: 'q7', category: 'Algemeen', difficulty: 'Makkelijk', text: 'Welk land heeft de langste landgrens ter wereld?', options: ['Rusland', 'Canada', 'China', 'Brazilië'], correct: 'B' }
+        { id: 'q7', category: 'Algemeen', difficulty: 'Makkelijk', text: 'Welk land heeft de langste landgrens ter wereld?', options: ['Rusland', 'Canada', 'China', 'Brazilië'], correct: 'B' },
+        { id: 'q8', category: 'Sport', difficulty: 'Makkelijk', text: 'In welke stad staat Stadion Feijenoord (De Kuip)?', options: ['Amsterdam', 'Rotterdam', 'Utrecht', 'Eindhoven'], correct: 'B' },
+        { id: 'q9', category: 'Wetenschap', difficulty: 'Gemiddeld', text: 'Welk chemisch element heeft het symbool W?', options: ['Bismut', 'Wolfraam (Tungsten)', 'Zink', 'Tin'], correct: 'B' },
+        { id: 'q10', category: 'Wetenschap', difficulty: 'Makkelijk', text: 'Welk verschijnsel zorgt ervoor dat een rietje in water gebogen lijkt?', options: ['Reflectie', 'Breking (refractie)', 'Diffractie', 'Polarisatie'], correct: 'B' },
+        { id: 'q11', category: 'Geografie', difficulty: 'Gemiddeld', text: 'Welke zee scheidt Groot-Brittannië ten zuiden van het vasteland?', options: ['Keltische Zee', 'Het Kanaal', 'Ierse Zee', 'Skagerrak'], correct: 'B' },
+        { id: 'q12', category: 'Muziek', difficulty: 'Moeilijk', text: 'Welke Nederlandse band staat bekend om de hit Zwart Wit?', options: ['Golden Earring', 'Frank Boeijen Groep', 'Doe Maar', 'Toontje Lager'], correct: 'B' }
       ];
 
       var stateKey = function () { return 'pubquiz_clean_' + gameCode; };
@@ -290,8 +297,8 @@
       function defaultSettings() {
         return {
           title: 'Pubquiz Studio',
-          questionCount: 5,
-          difficulty: 'Gemiddeld',
+          questionCount: 10,
+          difficulty: 'Gemengd',
           timeLimit: 30,
           pointsPerQuestion: 100,
           categories: CATEGORIES.slice(),
@@ -314,7 +321,7 @@
         };
       }
 
-      function getActiveQuestions(targetState) {
+      function getFilteredBank(targetState) {
         var cfg = Object.assign(defaultSettings(), (targetState && targetState.settings) || {});
         var cats = Array.isArray(cfg.categories) && cfg.categories.length ? cfg.categories : CATEGORIES;
         var filtered = QUESTION_BANK.filter(function (q) {
@@ -326,8 +333,23 @@
           filtered = QUESTION_BANK.filter(function (q) { return cats.indexOf(q.category) >= 0; });
         }
         if (!filtered.length) filtered = QUESTION_BANK.slice();
-        var maxCount = Math.max(1, Math.min(QUESTION_BANK.length, Number(cfg.questionCount) || 5));
-        return filtered.slice(0, maxCount);
+        return filtered;
+      }
+
+      function getActiveQuestions(targetState) {
+        var cfg = Object.assign(defaultSettings(), (targetState && targetState.settings) || {});
+        var filtered = getFilteredBank(targetState);
+        var desired = Math.max(1, Math.min(MAX_QUESTIONS, Number(cfg.questionCount) || 10));
+        var list = [];
+        for (var i = 0; i < desired; i++) {
+          var baseQ = filtered[i % filtered.length];
+          var copy = Object.assign({}, baseQ);
+          if (i >= filtered.length) {
+            copy.id = baseQ.id + '_r' + (Math.floor(i / filtered.length) + 1);
+          }
+          list.push(copy);
+        }
+        return list;
       }
 
       function recalculateScores(targetState) {
@@ -337,6 +359,7 @@
         var revealed = targetState.revealedQuestions || {};
         var qMap = {};
         QUESTION_BANK.forEach(function (q) { qMap[q.id] = q; });
+        getActiveQuestions(targetState).forEach(function (q) { qMap[q.id] = q; });
 
         Object.keys(targetState.teams).forEach(function (tid) {
           var team = targetState.teams[tid];
@@ -552,6 +575,8 @@
 
       function setView(nextView) {
         view = nextView;
+        var navEl = document.getElementById('nav-buttons');
+        if (navEl) navEl.classList.toggle('hidden', view === 'play');
         ['host', 'screen', 'play', 'settings'].forEach(function (v) {
           document.getElementById('view-' + v).classList.toggle('hidden', v !== view);
         });
@@ -563,8 +588,11 @@
       }
 
       function render() {
+        var navEl = document.getElementById('nav-buttons');
+        if (navEl) navEl.classList.toggle('hidden', view === 'play');
         recalculateScores(state);
         var cfg = Object.assign(defaultSettings(), state.settings || {});
+        var filteredBank = getFilteredBank(state);
         var questions = getActiveQuestions(state);
 
         document.getElementById('badge-code').textContent = gameCode;
@@ -579,8 +607,20 @@
         document.getElementById('cfg-base-url').value = state.baseUrl || '';
         document.getElementById('cfg-code').value = gameCode;
         document.getElementById('cfg-title').value = cfg.title || '';
-        document.getElementById('cfg-question-count').value = cfg.questionCount || 5;
-        document.getElementById('cfg-difficulty').value = cfg.difficulty || 'Gemiddeld';
+
+        var countInput = document.getElementById('cfg-question-count');
+        if (document.activeElement !== countInput) {
+          countInput.value = cfg.questionCount || 10;
+        }
+        var bankInfo = document.getElementById('cfg-bank-info');
+        if (bankInfo) {
+          var extraNote = Number(cfg.questionCount) > filteredBank.length
+            ? ' (herhaalt vragen uit bank voor ' + questions.length + ' rondes)'
+            : '';
+          bankInfo.textContent = 'Uniek in filter: ' + filteredBank.length + ' / ' + QUESTION_BANK.length + ' vragen' + extraNote;
+        }
+
+        document.getElementById('cfg-difficulty').value = cfg.difficulty || 'Gemengd';
         document.getElementById('cfg-time-limit').value = cfg.timeLimit || 30;
         document.getElementById('cfg-points').value = cfg.pointsPerQuestion || 100;
         document.getElementById('cfg-timer-active').checked = Boolean(cfg.timerActive);
@@ -828,9 +868,11 @@
           .map(function (cb) { return cb.dataset.cat; });
         if (!selectedCats.length) selectedCats = CATEGORIES.slice();
 
+        var desiredCount = Math.max(1, Math.min(MAX_QUESTIONS, Number(document.getElementById('cfg-question-count').value) || 10));
+
         state.settings = {
           title: (document.getElementById('cfg-title').value || 'Pubquiz Studio').trim(),
-          questionCount: Math.max(1, Math.min(QUESTION_BANK.length, Number(document.getElementById('cfg-question-count').value) || 5)),
+          questionCount: desiredCount,
           difficulty: document.getElementById('cfg-difficulty').value || 'Gemiddeld',
           timeLimit: Math.max(5, Number(document.getElementById('cfg-time-limit').value) || 30),
           pointsPerQuestion: Math.max(10, Number(document.getElementById('cfg-points').value) || 100),
@@ -847,7 +889,7 @@
         state.qIndex = -1;
         state.phase = 'lobby';
         saveState();
-        showToast('Instellingen opgeslagen & gesynchroniseerd!', 'success');
+        showToast('Instellingen opgeslagen (' + desiredCount + ' vragen) & gesynchroniseerd!', 'success');
       });
 
       document.getElementById('btn-reset-quiz').addEventListener('click', function () {
