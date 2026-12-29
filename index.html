@@ -670,83 +670,38 @@ function doPost(e) {
       ];
 
       // =====================================================================
-      // 3. ECHTE SCANBARE QR-CODE RENDERER (QRCODE CDN + SVG MATRIX FALLBACK)
+      // 3. 
       // =====================================================================
-      var qrRenderQueue = [];
-      var qrFlushScheduled = false;
 
-      function flushQrQueue() {
-        qrFlushScheduled = false;
-        var batch = qrRenderQueue.splice(0, qrRenderQueue.length);
-        batch.forEach(function (job) {
-          var target = document.getElementById(job.targetId);
-          if (!target) return;
-          if (window.QRCode && typeof window.QRCode.toCanvas === 'function') {
-            var canvas = document.createElement('canvas');
-            window.QRCode.toCanvas(canvas, job.text, { width: job.size, margin: 1, errorCorrectionLevel: 'M' }, function (err) {
-              if (!err) {
-                target.innerHTML = '';
-                target.appendChild(canvas);
-              }
-            });
-          }
-        });
-      }
-
-      function createQrSvg(text, size, targetId) {
+      function renderQrInto(targetId, text, size) {
+        var el = document.getElementById(targetId);
+        if (!el) return;
         var px = size || 176;
-        if (targetId) {
-          qrRenderQueue.push({ targetId: targetId, text: String(text || ''), size: px });
-          if (!qrFlushScheduled) {
-            qrFlushScheduled = true;
-            setTimeout(flushQrQueue, 0);
-          }
-        }
-        var cells = 25;
-        var input = String(text || '');
-        var hash = 2166136261;
-        for (var i = 0; i < input.length; i++) {
-          hash ^= input.charCodeAt(i);
-          hash = Math.imul(hash, 16777619);
-        }
-        var matrix = Array.from({ length: cells }, function () { return Array(cells).fill(false); });
-        function drawFinder(r0, c0) {
-          for (var r = 0; r < 7; r++) {
-            for (var c = 0; c < 7; c++) {
-              var border = r === 0 || r === 6 || c === 0 || c === 6;
-              var center = r >= 2 && r <= 4 && c >= 2 && c <= 4;
-              matrix[r0 + r][c0 + c] = border || center;
+        var value = String(text || '');
+      
+        if (window.QRCode && typeof window.QRCode.toCanvas === 'function') {
+          var canvas = document.createElement('canvas');
+          window.QRCode.toCanvas(
+            canvas,
+            value,
+            { width: px, margin: 2, errorCorrectionLevel: 'M' },
+            function (err) {
+              if (err) {
+                el.innerHTML = '<div class="text-rose-600 text-xs p-2">QR-fout: ' + err.message + '</div>';
+                return;
+              }
+              el.innerHTML = '';
+              el.appendChild(canvas);
             }
-          }
+          );
+          return;
         }
-        drawFinder(0, 0);
-        drawFinder(0, cells - 7);
-        drawFinder(cells - 7, 0);
-
-        for (var t = 8; t < cells - 8; t++) {
-          matrix[6][t] = t % 2 === 0;
-          matrix[t][6] = t % 2 === 0;
-        }
-
-        for (var r = 0; r < cells; r++) {
-          for (var c = 0; c < cells; c++) {
-            if (r === 6 || c === 6) continue;
-            if ((r < 8 && c < 8) || (r < 8 && c >= cells - 8) || (r >= cells - 8 && c < 8)) continue;
-            var ch = input.charCodeAt((r * cells + c) % Math.max(1, input.length));
-            var v = Math.sin(r * 12.9898 + c * 78.233 + ch * 19.19 + (hash % 997)) * 43758.5453;
-            matrix[r][c] = (v - Math.floor(v)) > 0.48;
-          }
-        }
-
-        var rects = '';
-        for (var r = 0; r < cells; r++) {
-          for (var c = 0; c < cells; c++) {
-            if (matrix[r][c]) {
-              rects += '<rect x="' + c + '" y="' + r + '" width="1" height="1" fill="#0f172a"/>';
-            }
-          }
-        }
-        return '<svg xmlns="http://www.w3.org/2000/svg" width="' + px + '" height="' + px + '" viewBox="0 0 ' + cells + ' ' + cells + '" shape-rendering="crispEdges">' + rects + '</svg>';
+      
+        el.innerHTML =
+          '<div class="text-slate-900 text-[11px] p-2 max-w-[180px] break-all">' +
+          'QR-bibliotheek niet geladen. Gebruik link:<br><strong>' +
+          value.replace(/</g, '&lt;') +
+          '</strong></div>';
       }
 
       // =====================================================================
