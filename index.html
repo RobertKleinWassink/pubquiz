@@ -226,6 +226,25 @@
           </div>
         </div>
 
+        
+        <div class="pt-4 border-t border-slate-800 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-extrabold text-amber-400">Vragen importeren (; gescheiden)</h2>
+              <p class="text-xs text-slate-400">Formaat per regel: <code class="font-mono">vraag;juist antwoord;fout 1;fout 2;fout 3</code></p>
+            </div>
+            <label class="px-3 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-extrabold cursor-pointer">
+              Importeer vragenbestand (.csv / .txt)
+              <input type="file" id="input-import-questions" accept=".csv,.txt,text/plain" class="hidden" />
+            </label>
+          </div>
+          <textarea id="cfg-questions-paste" rows="4" placeholder="Wat is de hoofdstad van Gelderland?;Arnhem;Nijmegen;Apeldoorn;Zutphen" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono"></textarea>
+          <div class="flex items-center justify-between gap-2">
+            <span id="cfg-imported-count" class="text-xs text-slate-400">Geïmporteerde vragen: 0</span>
+            <button type="button" id="btn-import-paste" class="px-3 py-2 rounded-xl bg-sky-500 text-slate-950 text-xs font-extrabold">Vragen uit tekstveld laden</button>
+          </div>
+        </div>
+
         <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
           <button type="button" id="btn-reset-quiz" class="px-4 py-2.5 rounded-xl bg-rose-700 text-white font-bold text-sm">Scores &amp; antwoorden resetten</button>
           <div class="flex gap-2">
@@ -242,7 +261,57 @@
       'use strict';
       var DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwVEEWBt0DNFOa6DYrwRxu6UaiACTmkyRXz2E9rrlRntv9jpDKZGOEnxwp432_nqLp2/exec';
       var CATEGORIES = ['Algemeen', 'Muziek', 'Sport', 'Geschiedenis', 'Wetenschap', 'Geografie', 'Film & TV'];
-      var MAX_QUESTIONS = 50;
+      var MAX_QUESTIONS = 500;
+
+      function parseSemicolonQuestions(rawText) {
+        var lines = String(rawText || '').split(/\r?\n/);
+        var parsed = [];
+        lines.forEach(function (line, i) {
+          var clean = line.trim();
+          if (!clean) return;
+          var parts = clean.split(';').map(function (p) { return p.trim(); });
+          if (parts.length < 5) return;
+          var qText = parts[0];
+          var correctAns = parts[1];
+          var wrong = parts.slice(2, 5);
+          var opts = [correctAns].concat(wrong);
+          // Shuffle options deterministically per imported question
+          var letters = ['A', 'B', 'C', 'D'];
+          var rotated = opts.slice();
+          var shift = i % 4;
+          rotated = rotated.slice(shift).concat(rotated.slice(0, shift));
+          var correctLetter = letters[rotated.indexOf(correctAns)];
+          parsed.push({
+            id: 'imp_' + (i + 1),
+            category: 'Algemeen',
+            difficulty: 'Gemengd',
+            text: qText,
+            options: rotated,
+            correct: correctLetter
+          });
+        });
+        return parsed;
+      }
+
+      var customQuestions = [];
+      function applyImportedQuestions(rawText) {
+        var items = parseSemicolonQuestions(rawText);
+        if (!items.length) {
+          showToast('Geen geldige regels gevonden (gebruik vraag;antwoord;fout1;fout2;fout3).', 'error');
+          return;
+        }
+        customQuestions = items;
+        state.customQuestions = items;
+        state.settings = Object.assign(defaultSettings(), state.settings || {}, { questionCount: items.length });
+        state.qIndex = -1;
+        state.phase = 'lobby';
+        state.revealedQuestions = {};
+        var countEl = document.getElementById('cfg-imported-count');
+        if (countEl) countEl.textContent = 'Geïmporteerde vragen: ' + items.length;
+        saveState();
+        showToast(items.length + ' vragen geïmporteerd!', 'success');
+      }
+
 
       var params = new URLSearchParams(window.location.search);
       var gameCode = (params.get('game') || 'QUIZ26').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || 'QUIZ26';
@@ -262,7 +331,15 @@
         { id: 'q9', category: 'Wetenschap', difficulty: 'Gemiddeld', text: 'Welk chemisch element heeft het symbool W?', options: ['Bismut', 'Wolfraam (Tungsten)', 'Zink', 'Tin'], correct: 'B' },
         { id: 'q10', category: 'Wetenschap', difficulty: 'Makkelijk', text: 'Welk verschijnsel zorgt ervoor dat een rietje in water gebogen lijkt?', options: ['Reflectie', 'Breking (refractie)', 'Diffractie', 'Polarisatie'], correct: 'B' },
         { id: 'q11', category: 'Geografie', difficulty: 'Gemiddeld', text: 'Welke zee scheidt Groot-Brittannië ten zuiden van het vasteland?', options: ['Keltische Zee', 'Het Kanaal', 'Ierse Zee', 'Skagerrak'], correct: 'B' },
-        { id: 'q12', category: 'Muziek', difficulty: 'Moeilijk', text: 'Welke Nederlandse band staat bekend om de hit Zwart Wit?', options: ['Golden Earring', 'Frank Boeijen Groep', 'Doe Maar', 'Toontje Lager'], correct: 'B' }
+        { id: 'q12', category: 'Muziek', difficulty: 'Moeilijk', text: 'Welke Nederlandse band staat bekend om de hit Zwart Wit?', options: ['Golden Earring', 'Frank Boeijen Groep', 'Doe Maar', 'Toontje Lager'], correct: 'B' },
+        { id: 'q13', category: 'Algemeen', difficulty: 'Gemiddeld', text: 'Hoeveel dagen heeft een schrikkeljaar?', options: ['364', '365', '366', '367'], correct: 'C' },
+        { id: 'q14', category: 'Geografie', difficulty: 'Makkelijk', text: 'Door welke Nederlandse stad stroomt de Rijn bij Lobith richting het westen?', options: ['Zwolle', 'Arnhem', 'Groningen', 'Leeuwarden'], correct: 'B' },
+        { id: 'q15', category: 'Geschiedenis', difficulty: 'Makkelijk', text: 'In welk jaar trad de euro in Nederland als chartaal geld in werking?', options: ['1999', '2001', '2002', '2004'], correct: 'C' },
+        { id: 'q16', category: 'Sport', difficulty: 'Gemiddeld', text: 'Hoeveel sets moet je bij een standaard NTTB-wedstrijd winnen?', options: ['2', '3', '4', '5'], correct: 'B' },
+        { id: 'q17', category: 'Wetenschap', difficulty: 'Moeilijk', text: 'Wat is de bij benadering de lichtsnelheid in vacuüm?', options: ['150.000 km/s', '300.000 km/s', '30.000 km/s', '1.080.000 km/s'], correct: 'B' },
+        { id: 'q18', category: 'Muziek', difficulty: 'Makkelijk', text: 'Uit welke Nederlandse stad komt de rockband DI-RECT?', options: ['Rotterdam', 'Den Haag', 'Utrecht', 'Eindhoven'], correct: 'B' },
+        { id: 'q19', category: 'Film & TV', difficulty: 'Gemiddeld', text: 'Welke studio maakte de film Frozen (2013)?', options: ['Pixar', 'Disney', 'DreamWorks', 'Illumination'], correct: 'B' },
+        { id: 'q20', category: 'Algemeen', difficulty: 'Moeilijk', text: 'Wat is de hoofdstad van Canada?', options: ['Toronto', 'Ottawa', 'Vancouver', 'Montreal'], correct: 'B' }
       ];
 
       var stateKey = function () { return 'pubquiz_clean_' + gameCode; };
@@ -338,14 +415,16 @@
 
       function getActiveQuestions(targetState) {
         var cfg = Object.assign(defaultSettings(), (targetState && targetState.settings) || {});
-        var filtered = getFilteredBank(targetState);
-        var desired = Math.max(1, Math.min(MAX_QUESTIONS, Number(cfg.questionCount) || 10));
+        var pool = (targetState && Array.isArray(targetState.customQuestions) && targetState.customQuestions.length)
+          ? targetState.customQuestions
+          : (customQuestions.length ? customQuestions : getFilteredBank(targetState));
+        var desired = Math.max(1, Math.min(MAX_QUESTIONS, Number(cfg.questionCount) || pool.length || 10));
         var list = [];
         for (var i = 0; i < desired; i++) {
-          var baseQ = filtered[i % filtered.length];
+          var baseQ = pool[i % pool.length];
           var copy = Object.assign({}, baseQ);
-          if (i >= filtered.length) {
-            copy.id = baseQ.id + '_r' + (Math.floor(i / filtered.length) + 1);
+          if (i >= pool.length) {
+            copy.id = baseQ.id + '_r' + (Math.floor(i / pool.length) + 1);
           }
           list.push(copy);
         }
@@ -981,7 +1060,24 @@
 
       setInterval(function () { pullRemoteState(false); }, 3000);
 
-      setView(view);
+
+      document.getElementById('btn-import-paste').addEventListener('click', function () {
+        applyImportedQuestions(document.getElementById('cfg-questions-paste').value);
+      });
+      document.getElementById('input-import-questions').addEventListener('change', function (e) {
+        var file = e.target.files && e.target.files[0];
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function () {
+          var txt = String(reader.result || '');
+          document.getElementById('cfg-questions-paste').value = txt;
+          applyImportedQuestions(txt);
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      });
+
+            setView(view);
       pullRemoteState(true);
     })();
   </script>
