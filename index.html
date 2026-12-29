@@ -306,6 +306,7 @@
         state.qIndex = -1;
         state.phase = 'lobby';
         state.revealedQuestions = {};
+        try { localStorage.setItem(customQuestionsKey(), JSON.stringify(items)); } catch (_) {}
         var countEl = document.getElementById('cfg-imported-count');
         if (countEl) countEl.textContent = 'Geïmporteerde vragen: ' + items.length;
         saveState();
@@ -494,6 +495,9 @@
           qIndex: useRemoteMeta && typeof rem.qIndex === 'number' ? rem.qIndex : loc.qIndex,
           revealedQuestions: Object.assign({}, loc.revealedQuestions || {}, rem.revealedQuestions || {}),
           settings: Object.assign(defaultSettings(), loc.settings || {}, useRemoteMeta ? (rem.settings || {}) : {}),
+          customQuestions: (Array.isArray(rem.customQuestions) && rem.customQuestions.length >= (Array.isArray(loc.customQuestions) ? loc.customQuestions.length : 0))
+            ? rem.customQuestions
+            : (Array.isArray(loc.customQuestions) && loc.customQuestions.length ? loc.customQuestions : []),
           teams: {},
           updatedAt: Math.max(Number(loc.updatedAt || 0), Number(rem.updatedAt || 0))
         };
@@ -523,15 +527,30 @@
         return merged;
       }
 
+      var customQuestionsKey = function () { return 'pubquiz_custom_q_' + gameCode; };
       function loadState() {
         var base = defaultState();
         try {
           var raw = localStorage.getItem(stateKey());
           if (raw) {
             var p = JSON.parse(raw);
-            if (p && p.teams) return Object.assign(base, p, { settings: Object.assign(defaultSettings(), p.settings || {}) });
+            if (p && p.teams) base = Object.assign(base, p, { settings: Object.assign(defaultSettings(), p.settings || {}) });
           }
         } catch (_) {}
+        if (!Array.isArray(base.customQuestions) || !base.customQuestions.length) {
+          try {
+            var qRaw = localStorage.getItem(customQuestionsKey());
+            if (qRaw) {
+              var qParsed = JSON.parse(qRaw);
+              if (Array.isArray(qParsed) && qParsed.length) {
+                base.customQuestions = qParsed;
+                customQuestions = qParsed;
+              }
+            }
+          } catch (_) {}
+        } else {
+          customQuestions = base.customQuestions;
+        }
         return base;
       }
 
@@ -692,11 +711,20 @@
           countInput.value = cfg.questionCount || 10;
         }
         var bankInfo = document.getElementById('cfg-bank-info');
+        var importedPool = (Array.isArray(state.customQuestions) && state.customQuestions.length)
+          ? state.customQuestions
+          : customQuestions;
+        var countEl = document.getElementById('cfg-imported-count');
+        if (countEl) countEl.textContent = 'Geïmporteerde vragen: ' + importedPool.length;
         if (bankInfo) {
-          var extraNote = Number(cfg.questionCount) > filteredBank.length
-            ? ' (herhaalt vragen uit bank voor ' + questions.length + ' rondes)'
-            : '';
-          bankInfo.textContent = 'Uniek in filter: ' + filteredBank.length + ' / ' + QUESTION_BANK.length + ' vragen' + extraNote;
+          if (importedPool.length) {
+            bankInfo.textContent = 'Actieve import: ' + importedPool.length + ' vragen · Set: ' + questions.length + ' rondes';
+          } else {
+            var extraNote = Number(cfg.questionCount) > filteredBank.length
+              ? ' (herhaalt vragen uit bank voor ' + questions.length + ' rondes)'
+              : '';
+            bankInfo.textContent = 'Uniek in filter: ' + filteredBank.length + ' / ' + QUESTION_BANK.length + ' vragen' + extraNote;
+          }
         }
 
         document.getElementById('cfg-difficulty').value = cfg.difficulty || 'Gemengd';
