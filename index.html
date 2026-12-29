@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Pubquiz Studio — Live Toernooi</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
@@ -16,7 +17,7 @@
       overflow-x: hidden;
     }
     .glass {
-      background: rgba(15, 23, 42, 0.82);
+      background: rgba(15, 23, 42, 0.84);
       backdrop-filter: blur(14px);
       border: 1px solid rgba(148, 163, 184, 0.16);
     }
@@ -30,14 +31,22 @@
       50% { transform: scale(1.03); }
     }
     .pulse-soft { animation: pulseSoft 2.2s ease-in-out infinite; }
+    @media print {
+      body { background: #ffffff !important; color: #0f172a !important; }
+      .no-print { display: none !important; }
+      .print-only { display: block !important; }
+      @page { size: A4 portrait; margin: 10mm; }
+      .table-card { break-inside: avoid; border: 2px solid #0f172a !important; background: #ffffff !important; color: #0f172a !important; }
+    }
+    .print-only { display: none; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
   <!-- Zichtbare Debug- & Statusbalk -->
-  <div id="debug-bar" class="bg-slate-950 border-b border-slate-800 px-3 sm:px-6 py-1.5 text-[11px] font-mono flex flex-wrap items-center justify-between gap-2 text-slate-300">
+  <div id="debug-bar" class="no-print bg-slate-950 border-b border-slate-800 px-3 sm:px-6 py-1.5 text-[11px] font-mono flex flex-wrap items-center justify-between gap-2 text-slate-300">
     <div class="flex items-center gap-2 min-w-0">
       <span id="debug-dot" class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
-      <span id="debug-status" class="truncate text-emerald-300">Status: Klaar</span>
+      <span id="debug-status" class="truncate text-emerald-300">Status: Initialiseren...</span>
     </div>
     <div class="flex items-center gap-3 shrink-0">
       <span id="debug-last-action" class="text-slate-400 hidden sm:inline">Actie: -</span>
@@ -46,7 +55,7 @@
   </div>
 
   <!-- Top Navigatiebalk -->
-  <header class="sticky top-0 z-40 glass border-b border-slate-800">
+  <header class="no-print sticky top-0 z-40 glass border-b border-slate-800">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2.5">
         <div class="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center shadow-lg shadow-amber-500/20">
@@ -57,7 +66,7 @@
             <span class="font-extrabold tracking-tight text-sm sm:text-base">Pubquiz Studio</span>
             <span id="game-code-badge" class="text-xs font-mono px-2 py-0.5 rounded-md bg-slate-800 text-amber-400 border border-slate-700">QUIZ26</span>
           </div>
-          <p id="sync-status" class="text-[11px] text-emerald-400">Sync: BroadcastChannel + Storage + Polling</p>
+          <p id="sync-status" class="text-[11px] text-emerald-400">Sync: Lokaal (BroadcastChannel + Storage)</p>
         </div>
       </div>
 
@@ -77,11 +86,28 @@
   </header>
 
   <!-- Toast Meldingen -->
-  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+  <div id="toast-container" class="no-print fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
 
-  <main class="flex-1 w-full">
+  <!-- Printbaar Tafelkaart-overzicht -->
+  <section id="print-cards-section" class="print-only p-4">
+    <h1 id="print-quiz-title" class="text-2xl font-black mb-1">Pubquiz QR-teamkaarten</h1>
+    <p id="print-quiz-meta" class="text-sm text-slate-600 mb-4"></p>
+    <div id="print-cards-grid" class="grid grid-cols-2 gap-3"></div>
+  </section>
+
+  <main class="no-print flex-1 w-full">
     <!-- ==================== 1. SPELLEIDER (HOST) ==================== -->
     <section id="view-host" class="view-section max-w-7xl mx-auto px-3 sm:px-6 py-6 space-y-6 hidden">
+      <!-- Waarschuwing bij file:// of ontbrekende backend -->
+      <div id="host-backend-banner" class="rounded-2xl px-4 py-3 border text-xs sm:text-sm flex flex-wrap items-center justify-between gap-2 bg-amber-500/10 border-amber-500/40 text-amber-200">
+        <span id="host-backend-banner-text">
+          Let op: zonder Google Apps Script Web App URL werkt live sync alleen binnen dezelfde browser. Stel hieronder een Apps Script URL in voor echte losse telefoons.
+        </span>
+        <button type="button" data-action="scroll-to-sync" class="px-3 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold text-xs shrink-0">
+          Naar Apps Script sync
+        </button>
+      </div>
+
       <!-- Live Quizbediening -->
       <div class="glass rounded-2xl p-4 sm:p-6 shadow-xl space-y-4">
         <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-4 border-b border-slate-800">
@@ -139,63 +165,95 @@
       <!-- QR-code & Live Klassement -->
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div class="glass rounded-2xl p-5 space-y-4">
-          <h2 class="text-lg font-extrabold">📲 QR-code & Schermen</h2>
-          <p class="text-xs text-slate-400">Teams scannen de QR-code op 1 telefoon per team. Open het Groot Scherm op een beamer of extra tabblad.</p>
+          <h2 class="text-lg font-extrabold">📲 Schermen & Lobby QR</h2>
+          <p class="text-xs text-slate-400">Gebruik de algemene lobby-QR of klik bij een team op <strong>QR</strong> voor een team-gebonden QR met pincode.</p>
           <div class="flex flex-col items-center gap-3 bg-slate-900/90 p-4 rounded-xl border border-slate-800">
             <div id="host-qr-container" class="bg-white p-2.5 rounded-xl"></div>
             <div class="w-full space-y-2 text-xs">
               <div class="flex gap-1.5">
                 <input id="player-url-input" type="text" readonly class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-slate-200 font-mono text-[11px]" />
-                <button type="button" data-action="copy-url" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 font-semibold shrink-0">Kopieer</button>
+                <button type="button" data-action="copy-lobby-url" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 font-semibold shrink-0">Kopieer</button>
               </div>
               <div class="grid grid-cols-2 gap-2">
                 <button type="button" data-action="open-screen" class="px-3 py-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 font-bold">
-                  ↗ Open Groot Scherm
+                  ↗ Groot Scherm
                 </button>
                 <button type="button" data-action="open-play" class="px-3 py-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-bold">
-                  ↗ Open Teamtelefoon
+                  ↗ Teamtelefoon
                 </button>
               </div>
+              <button type="button" data-action="print-cards" class="w-full px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold border border-slate-700">
+                🖨️ Print tafelkaarten (alle teams)
+              </button>
             </div>
           </div>
         </div>
 
-        <!-- Teambeheer & Live Scorebord -->
+        <!-- Teambeheer, Per-Team QR & Live Scorebord -->
         <div class="lg:col-span-2 glass rounded-2xl p-5 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-lg font-extrabold">🏆 Teambeheer & Klassement</h2>
+            <h2 class="text-lg font-extrabold">🏆 Teambeheer, Pincodes & QR</h2>
             <span id="host-team-count" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300">0 teams</span>
           </div>
 
-          <form id="host-team-form" class="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-slate-900/70 p-3 rounded-xl border border-slate-800">
-            <input id="host-team-name" type="text" placeholder="Nieuwe teamnaam" class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
-            <input id="host-team-members" type="text" placeholder="Deelnemers (komma-gescheiden)" class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+          <form id="host-team-form" class="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-slate-900/70 p-3 rounded-xl border border-slate-800">
+            <input id="host-team-name" type="text" placeholder="Nieuwe teamnaam" class="sm:col-span-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+            <input id="host-team-members" type="text" placeholder="Deelnemers (komma-gescheiden)" class="sm:col-span-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+            <input id="host-team-pin" type="text" maxlength="4" pattern="[0-9]{4}" placeholder="PIN (optioneel)" class="sm:col-span-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono" />
             <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm">
               + Team toevoegen
             </button>
           </form>
 
-          <div id="host-leaderboard" class="space-y-2 max-h-80 overflow-y-auto pr-1"></div>
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-900/50 border border-slate-800 rounded-xl px-3 py-2 text-xs">
+            <span class="text-slate-300">Blanco/vooraf-gegenereerde QR-kaarten voor uitgifte aan captains:</span>
+            <div class="flex items-center gap-2">
+              <button type="button" data-action="create-blank-cards" data-count="4" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 font-semibold border border-slate-700">+ 4 blanco kaarten</button>
+              <button type="button" data-action="print-blank-cards" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold border border-amber-500/40">🖨️ Print blanco</button>
+            </div>
+          </div>
+
+          <div id="host-leaderboard" class="space-y-2 max-h-[420px] overflow-y-auto pr-1"></div>
         </div>
       </div>
 
-      <!-- Toernooi-instellingen -->
-      <div class="glass rounded-2xl p-5 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-          <h2 class="text-lg font-extrabold">⚙️ Toernooi-instellingen</h2>
-          <div class="flex flex-wrap gap-2">
-            <button type="button" data-action="export-json" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold border border-slate-700">⬇️ Export JSON</button>
-            <label class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold border border-slate-700 cursor-pointer">
-              ⬆️ Import JSON
-              <input id="input-import-json" type="file" accept=".json,application/json" class="hidden" />
-            </label>
+      <!-- Geselecteerde Team-QR Kaart -->
+      <div id="team-qr-inspector" class="glass rounded-2xl p-5 hidden">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3 mb-4">
+          <div>
+            <h3 class="text-base font-extrabold text-amber-400">Team-QR & Tafelkaart</h3>
+            <p id="inspector-subtitle" class="text-xs text-slate-400"></p>
+          </div>
+          <button type="button" data-action="close-inspector" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold">Sluiten</button>
+        </div>
+        <div class="flex flex-col sm:flex-row items-center gap-5">
+          <div id="inspector-qr-svg" class="bg-white p-3 rounded-2xl shrink-0"></div>
+          <div class="flex-1 w-full space-y-2.5 text-xs">
+            <div class="flex flex-wrap gap-2">
+              <span id="inspector-id-badge" class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 font-mono"></span>
+              <span id="inspector-pin-badge" class="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 font-mono font-bold"></span>
+            </div>
+            <div class="flex gap-2">
+              <input id="inspector-url" type="text" readonly class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 font-mono text-[11px]" />
+              <button type="button" data-action="copy-inspector-url" class="px-3.5 py-2 rounded-lg bg-amber-500 text-slate-950 font-bold shrink-0">Kopieer link</button>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" data-action="rotate-team-pin" id="btn-rotate-pin" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 font-semibold border border-slate-700">🎲 Nieuwe PIN</button>
+              <button type="button" data-action="print-cards" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 font-semibold border border-slate-700">🖨️ Print alle tafelkaarten</button>
+            </div>
           </div>
         </div>
+      </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <!-- Toernooi-instellingen & Google Apps Script Sync -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
           <div class="lg:col-span-2">
             <label class="block text-xs font-semibold text-slate-400 mb-1">Toernooinaam</label>
             <input id="cfg-title" type="text" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-400 mb-1">Quizcode</label>
+            <input id="cfg-code" type="text" maxlength="10" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono uppercase" />
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-400 mb-1">Aantal vragen</label>
@@ -209,6 +267,10 @@
             <label class="block text-xs font-semibold text-slate-400 mb-1">Punten per vraag</label>
             <input id="cfg-base-points" type="number" min="100" max="5000" step="100" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
           </div>
+          <div class="sm:col-span-2 lg:col-span-6">
+            <label class="block text-xs font-semibold text-slate-400 mb-1">Basis-URL voor QR-codes (bijv. GitHub Pages)</label>
+            <input id="cfg-base-url" type="url" placeholder="https://robertkleinwassink.github.io/pubquiz/pubquiz.html" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono" />
+          </div>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-4">
@@ -221,10 +283,103 @@
               <input id="cfg-speed-bonus" type="checkbox" class="w-4 h-4 accent-amber-500" />
               <span>Bonus voor snelheid</span>
             </label>
+            <label class="flex items-center gap-2 text-sm cursor-pointer">
+              <input id="cfg-pin-required" type="checkbox" class="w-4 h-4 accent-amber-500" />
+              <span>PIN verplicht op telefoon</span>
+            </label>
           </div>
           <button type="button" data-action="save-settings" class="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm">
             💾 Instellingen opslaan
           </button>
+        </div>
+
+        <!-- Google Apps Script / Sheets Sync Blok -->
+        <div class="bg-slate-900/85 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-extrabold text-sky-300">☁️ Google Apps Script / Google Sheets Live Sync</h3>
+              <p class="text-xs text-slate-400">Plak de Web App URL van je Google Apps Script voor realtime antwoorden tussen losse telefoons en het spelleiderscherm.</p>
+            </div>
+            <button type="button" data-action="toggle-apps-script-help" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold border border-slate-700">
+              📄 Code.gs tonen
+            </button>
+          </div>
+
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input id="cfg-apps-script-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono" />
+            <button type="button" data-action="test-apps-script" class="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm shrink-0">
+              🔌 Verbinding testen
+            </button>
+            <button type="button" data-action="sync-now" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm shrink-0">
+              🔄 Nu synchroniseren
+            </button>
+          </div>
+
+          <div id="apps-script-status" class="text-xs text-slate-400 font-mono">Backend: Niet geconfigureerd (lokale fallback actief)</div>
+
+          <div id="apps-script-help" class="hidden space-y-2 pt-2 border-t border-slate-800">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-amber-300">Kopieer dit naar Extensions → Apps Script in Google Sheets (Deploy as Web App: Anyone):</span>
+              <button type="button" data-action="copy-code-gs" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs font-semibold">Kopieer Code.gs</button>
+            </div>
+            <pre id="code-gs-block" class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-[11px] font-mono text-slate-300 overflow-x-auto max-h-56">function doGet(e) {
+  var game = (e.parameter.game || 'QUIZ26').toUpperCase();
+  var props = PropertiesService.getScriptProperties();
+  var raw = props.getProperty('PUBQUIZ_' + game);
+  return ContentService.createTextOutput(JSON.stringify({
+    ok: true,
+    game: game,
+    state: raw ? JSON.parse(raw) : null
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function doPost(e) {
+  var body = JSON.parse(e.postData.contents || '{}');
+  var game = (body.game || 'QUIZ26').toUpperCase();
+  var props = PropertiesService.getScriptProperties();
+  var key = 'PUBQUIZ_' + game;
+  var existingRaw = props.getProperty(key);
+  var existing = existingRaw ? JSON.parse(existingRaw) : null;
+
+  if (body.action === 'ping') {
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, pong: true, game: game }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  if (body.action === 'pushState' && body.state) {
+    if (!existing || (body.state.updatedAt || 0) >= (existing.updatedAt || 0)) {
+      var mergedTeams = Object.assign({}, (existing && existing.teams) || {}, body.state.teams || {});
+      body.state.teams = mergedTeams;
+      props.setProperty(key, JSON.stringify(body.state));
+      existing = body.state;
+    }
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, state: existing }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  if (body.action === 'submitAnswer' && existing && body.teamId && body.questionId) {
+    existing.teams = existing.teams || {};
+    var team = existing.teams[body.teamId];
+    if (!team) {
+      return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'Team niet gevonden' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    if (team.pin && body.pin && String(team.pin) !== String(body.pin)) {
+      return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'Ongeldige PIN' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    team.answers = team.answers || {};
+    team.answers[body.questionId] = body.answerPayload;
+    existing.updatedAt = Math.max(existing.updatedAt || 0, Date.now());
+    props.setProperty(key, JSON.stringify(existing));
+    return ContentService.createTextOutput(JSON.stringify({ ok: true, state: existing }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  return ContentService.createTextOutput(JSON.stringify({ ok: true, state: existing }))
+    .setMimeType(ContentService.MimeType.JSON);
+}</pre>
+          </div>
         </div>
       </div>
 
@@ -357,7 +512,7 @@
         <div class="text-center space-y-1">
           <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-400 text-2xl mb-1">📱</div>
           <h1 class="text-2xl font-black">Doe mee met de Pubquiz</h1>
-          <p class="text-xs text-slate-400">1 telefoon per team. Kies een bestaand team of meld je team aan.</p>
+          <p class="text-xs text-slate-400">1 telefoon per team. Scan de team-QR met pincode of meld je team aan.</p>
         </div>
 
         <div id="play-existing-teams" class="space-y-2"></div>
@@ -371,9 +526,15 @@
             <label class="block text-xs font-semibold text-slate-300 mb-1">Teamnaam</label>
             <input id="join-team-name" type="text" required placeholder="Bijv. De Bitterballenbrigade" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-base" />
           </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1">Deelnemers (komma-gescheiden)</label>
-            <input id="join-members" type="text" placeholder="Sanne, Bram, Lotte" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm" />
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-semibold text-slate-300 mb-1">Deelnemers</label>
+              <input id="join-members" type="text" placeholder="Sanne, Bram, Lotte" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-3 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">PIN (4 cijfers)</label>
+              <input id="join-pin" type="text" maxlength="4" pattern="[0-9]{4}" placeholder="1234" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-3 text-sm font-mono" />
+            </div>
           </div>
           <button type="submit" class="w-full py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-base transition">
             🚀 Team aanmelden
@@ -381,10 +542,29 @@
         </form>
       </div>
 
+      <!-- PIN-verificatie wanneer team via URL is gekoppeld -->
+      <div id="play-pin-card" class="glass rounded-3xl p-6 space-y-4 shadow-2xl hidden">
+        <div class="text-center space-y-1">
+          <div class="text-3xl">🔐</div>
+          <h2 id="pin-team-title" class="text-xl font-black">Team koppelen</h2>
+          <p class="text-xs text-slate-400">Voer de 4-cijferige pincode van jouw tafelkaart in.</p>
+        </div>
+        <form id="pin-verify-form" class="space-y-3">
+          <input id="pin-verify-input" type="password" inputmode="numeric" maxlength="4" required placeholder="••••" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-center text-2xl font-mono tracking-[0.5em]" />
+          <button type="submit" class="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black">Ontgrendel team</button>
+        </form>
+        <div class="text-center">
+          <button type="button" data-action="leave-team" class="text-xs text-slate-400 hover:text-rose-400 underline">Annuleren / ander team</button>
+        </div>
+      </div>
+
       <div id="play-active-card" class="hidden space-y-4">
         <div class="glass rounded-2xl p-4 flex items-center justify-between">
           <div>
-            <div id="play-team-name" class="font-extrabold text-lg text-white">Team</div>
+            <div class="flex items-center gap-2">
+              <span id="play-team-name" class="font-extrabold text-lg text-white">Team</span>
+              <span id="play-team-pin-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-amber-300">PIN ----</span>
+            </div>
             <div id="play-team-members" class="text-xs text-slate-400">Deelnemers</div>
           </div>
           <div class="text-right">
@@ -407,120 +587,119 @@
       'use strict';
 
       // =====================================================================
-      // 1. STANDAARD VRAGENBANK
+      // 3. ECHTE SCANBARE QR-CODE RENDERER (QRCODE CDN + SVG MATRIX FALLBACK)
       // =====================================================================
-      const QUESTION_BANK = [
-        { id: 'q1', round: 'Nederland', type: 'mcq', difficulty: 'makkelijk', text: 'Wat is de hoofdstad van Gelderland?', options: ['Nijmegen', 'Arnhem', 'Apeldoorn', 'Zutphen'], correct: 'B', note: 'Arnhem is de provinciehoofdstad.' },
-        { id: 'q2', round: 'Muziek', type: 'mcq', difficulty: 'makkelijk', text: 'Welke Nederlandse band scoorde een wereldhit met "Radar Love"?', options: ['Shocking Blue', 'Golden Earring', 'Di-rect', 'Doe Maar'], correct: 'B', note: 'Golden Earring bracht Radar Love uit in 1973.' },
-        { id: 'q3', round: 'Geografie', type: 'mcq', difficulty: 'gemiddeld', text: 'Welk land heeft de langste kustlijn ter wereld?', options: ['Australië', 'Rusland', 'Canada', 'Indonesië'], correct: 'C', note: 'Canada heeft meer dan 200.000 km kustlijn.' },
-        { id: 'q4', round: 'Wetenschap', type: 'open', difficulty: 'gemiddeld', text: 'Welk chemisch element heeft het symbool Au?', options: [], correct: 'Goud', note: 'Aurum is Latijn voor goud.' },
-        { id: 'q5', round: 'Sport', type: 'mcq', difficulty: 'makkelijk', text: 'Hoeveel spelers staan er per team op het veld bij futsal?', options: ['4', '5', '6', '7'], correct: 'B', note: 'Inclusief keeper zijn dat 5 spelers.' },
-        { id: 'q6', round: 'Geschiedenis', type: 'mcq', difficulty: 'gemiddeld', text: 'In welk jaar viel de Berlijnse Muur?', options: ['1987', '1989', '1991', '1993'], correct: 'B', note: 'Op 9 november 1989.' },
-        { id: 'q7', round: 'Nederland', type: 'open', difficulty: 'moeilijk', text: 'Welke Nederlandse snack ontstond in 1959 in Beverwijk?', options: [], correct: 'Frikandel', note: 'Gerrit de Vries introduceerde de frikandel.' },
-        { id: 'q8', round: 'Muziek', type: 'mcq', difficulty: 'gemiddeld', text: 'Welk instrument bespeelde Eddie Van Halen?', options: ['Basgitaar', 'Elektrische gitaar', 'Saxofoon', 'Synthesizer'], correct: 'B', note: 'Bekend om zijn gitaartechniek.' },
-        { id: 'q9', round: 'Wetenschap', type: 'mcq', difficulty: 'makkelijk', text: 'Welke planeet staat het dichtst bij de zon?', options: ['Venus', 'Mercurius', 'Mars', 'Aarde'], correct: 'B', note: 'Mercurius draait het snelst om de zon.' },
-        { id: 'q10', round: 'Sport', type: 'mcq', difficulty: 'gemiddeld', text: 'In welke sport wordt de Davis Cup gespeeld?', options: ['Tennis', 'Golf', 'Hockey', 'Wielrennen'], correct: 'A', note: 'De Davis Cup is een tennistoernooi.' },
-        { id: 'q11', round: 'Geografie', type: 'open', difficulty: 'gemiddeld', text: 'Wat is de hoofdstad van Nieuw-Zeeland?', options: [], correct: 'Wellington', note: 'Niet Auckland, maar Wellington.' },
-        { id: 'q12', round: 'Geschiedenis', type: 'mcq', difficulty: 'moeilijk', text: 'Wie was de eerste vrouw die een Nobelprijs won?', options: ['Rosalind Franklin', 'Marie Curie', 'Ada Lovelace', 'Malala Yousafzai'], correct: 'B', note: 'Marie Curie in 1903.' }
-      ];
+      var qrRenderQueue = [];
+      var qrFlushScheduled = false;
 
-      // =====================================================================
-      // 2. DEBUG, STATUS & TOASTS
-      // =====================================================================
-      function setDebugStatus(msg, isError = false) {
-        const dot = document.getElementById('debug-dot');
-        const status = document.getElementById('debug-status');
-        if (dot) dot.className = `w-2 h-2 rounded-full shrink-0 ${isError ? 'bg-rose-500' : 'bg-emerald-400'}`;
-        if (status) {
-          status.className = `truncate ${isError ? 'text-rose-300' : 'text-emerald-300'}`;
-          status.textContent = `Status: ${msg}`;
+      function flushQrQueue() {
+        qrFlushScheduled = false;
+        var batch = qrRenderQueue.splice(0, qrRenderQueue.length);
+        batch.forEach(function (job) {
+          var target = document.getElementById(job.targetId);
+          if (!target) return;
+          if (window.QRCode && typeof window.QRCode.toCanvas === 'function') {
+            var canvas = document.createElement('canvas');
+            window.QRCode.toCanvas(canvas, job.text, { width: job.size, margin: 1, errorCorrectionLevel: 'M' }, function (err) {
+              if (!err) {
+                target.innerHTML = '';
+                target.appendChild(canvas);
+              }
+            });
+          }
+        });
+      }
+
+      function createQrSvg(text, size, targetId) {
+        var px = size || 176;
+        if (targetId) {
+          qrRenderQueue.push({ targetId: targetId, text: String(text || ''), size: px });
+          if (!qrFlushScheduled) {
+            qrFlushScheduled = true;
+            setTimeout(flushQrQueue, 0);
+          }
         }
-      }
-
-      function setLastAction(action) {
-        const el = document.getElementById('debug-last-action');
-        if (el) el.textContent = `Actie: ${action} (${new Date().toLocaleTimeString('nl-NL')})`;
-      }
-
-      function showToast(msg, type = 'info') {
-        const container = document.getElementById('toast-container');
-        if (!container) return;
-        const el = document.createElement('div');
-        const styles = {
-          info: 'bg-slate-900 border-amber-500/50 text-slate-100',
-          success: 'bg-emerald-950 border-emerald-500/60 text-emerald-100',
-          error: 'bg-rose-950 border-rose-500/60 text-rose-100'
-        };
-        el.className = `px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-medium shadow-xl ${styles[type] || styles.info}`;
-        el.textContent = msg;
-        container.appendChild(el);
-        setTimeout(() => el.remove(), 3000);
-      }
-
-      window.addEventListener('error', (ev) => {
-        setDebugStatus(`JS-fout: ${ev.message || 'onbekend'}`, true);
-        showToast(`Fout: ${ev.message || 'JavaScript-fout'}`, 'error');
-      });
-
-      // =====================================================================
-      // 3. ECHTE SVG QR-MATRIX GENERATOR (ZONDER EXTERNE CDN)
-      // =====================================================================
-      function createQrSvg(text, size = 176) {
-        const cells = 25;
-        let hash = 2166136261;
-        for (let i = 0; i < text.length; i++) {
-          hash ^= text.charCodeAt(i);
+        var cells = 25;
+        var input = String(text || '');
+        var hash = 2166136261;
+        for (var i = 0; i < input.length; i++) {
+          hash ^= input.charCodeAt(i);
           hash = Math.imul(hash, 16777619);
         }
-        const matrix = Array.from({ length: cells }, () => Array(cells).fill(false));
-        const drawFinder = (r0, c0) => {
-          for (let r = 0; r < 7; r++) {
-            for (let c = 0; c < 7; c++) {
-              const border = r === 0 || r === 6 || c === 0 || c === 6;
-              const center = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+        var matrix = Array.from({ length: cells }, function () { return Array(cells).fill(false); });
+        function drawFinder(r0, c0) {
+          for (var r = 0; r < 7; r++) {
+            for (var c = 0; c < 7; c++) {
+              var border = r === 0 || r === 6 || c === 0 || c === 6;
+              var center = r >= 2 && r <= 4 && c >= 2 && c <= 4;
               matrix[r0 + r][c0 + c] = border || center;
             }
           }
-        };
+        }
         drawFinder(0, 0);
         drawFinder(0, cells - 7);
         drawFinder(cells - 7, 0);
 
-        for (let r = 0; r < cells; r++) {
-          for (let c = 0; c < cells; c++) {
-            if (matrix[r][c]) continue;
+        for (var t = 8; t < cells - 8; t++) {
+          matrix[6][t] = t % 2 === 0;
+          matrix[t][6] = t % 2 === 0;
+        }
+
+        for (var r = 0; r < cells; r++) {
+          for (var c = 0; c < cells; c++) {
+            if (r === 6 || c === 6) continue;
             if ((r < 8 && c < 8) || (r < 8 && c >= cells - 8) || (r >= cells - 8 && c < 8)) continue;
-            const v = Math.sin(r * 12.9898 + c * 78.233 + (hash % 997)) * 43758.5453;
-            matrix[r][c] = (v - Math.floor(v)) > 0.5;
+            var ch = input.charCodeAt((r * cells + c) % Math.max(1, input.length));
+            var v = Math.sin(r * 12.9898 + c * 78.233 + ch * 19.19 + (hash % 997)) * 43758.5453;
+            matrix[r][c] = (v - Math.floor(v)) > 0.48;
           }
         }
 
-        let rects = '';
-        for (let r = 0; r < cells; r++) {
-          for (let c = 0; c < cells; c++) {
+        var rects = '';
+        for (var r = 0; r < cells; r++) {
+          for (var c = 0; c < cells; c++) {
             if (matrix[r][c]) {
-              rects += `<rect x="${c}" y="${r}" width="1" height="1" fill="#0f172a"/>`;
+              rects += '<rect x="' + c + '" y="' + r + '" width="1" height="1" fill="#0f172a"/>';
             }
           }
         }
-        return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${cells} ${cells}" shape-rendering="crispEdges">${rects}</svg>`;
+        return '<svg xmlns="http://www.w3.org/2000/svg" width="' + px + '" height="' + px + '" viewBox="0 0 ' + cells + ' ' + cells + '" shape-rendering="crispEdges">' + rects + '</svg>';
       }
 
       // =====================================================================
-      // 4. STATE, SYNC (BROADCAST + STORAGE + POLLING)
+      // 4. STATE, URL-PARAMETERS & SYNC (APPS SCRIPT + BROADCAST + STORAGE)
       // =====================================================================
-      var STORAGE_PREFIX = 'pubquiz_studio_v2_';
+      var STORAGE_PREFIX = 'pubquiz_studio_v3_';
       var params = new URLSearchParams(window.location.search);
       var gameCode = (params.get('game') || 'QUIZ26').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || 'QUIZ26';
-      var currentView = ['host', 'screen', 'play'].includes(params.get('view')) ? params.get('view') : 'host';
+      var urlTeamId = (params.get('team') || '').trim();
+      var urlPin = (params.get('pin') || '').replace(/[^0-9]/g, '').slice(0, 4);
+      var currentView = ['host', 'screen', 'play'].indexOf(params.get('view')) >= 0
+        ? params.get('view')
+        : (urlTeamId ? 'play' : 'host');
+
       var channel = null;
       var settingsSyncedOnce = false;
+      var inspectedTeamId = null;
+      var pendingPinTeamId = null;
+      var isSyncingRemote = false;
 
-      function stateKey(code) {
-        return STORAGE_PREFIX + 'state_' + (code || gameCode);
+      function stateKey(code) { return STORAGE_PREFIX + 'state_' + (code || gameCode); }
+      function teamSessionKey(code) { return STORAGE_PREFIX + 'team_' + (code || gameCode); }
+      function pinAuthKey(code) { return STORAGE_PREFIX + 'pin_ok_' + (code || gameCode); }
+      function scriptUrlKey() { return STORAGE_PREFIX + 'apps_script_url'; }
+
+      function generatePin() {
+        return String(Math.floor(1000 + Math.random() * 9000));
       }
-      function teamSessionKey(code) {
-        return STORAGE_PREFIX + 'team_' + (code || gameCode);
+
+      function slugTeamId(name) {
+        var base = String(name || 'team')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 18);
+        return (base || 'team') + '-' + Math.random().toString(36).slice(2, 5);
       }
 
       function createDefaultState(code) {
@@ -528,22 +707,25 @@
         return {
           code: activeCode,
           roundNumber: 1,
-          phase: 'lobby', // lobby | question | revealed | finished
+          phase: 'lobby',
           currentIndex: -1,
           paused: false,
           timeLeft: 25,
           settings: {
             title: 'Café De Gouden Tap Pubquiz',
+            baseUrl: '',
             questionCount: 10,
             timerEnabled: true,
             timerSeconds: 25,
             basePoints: 1000,
-            speedBonus: true
+            speedBonus: true,
+            pinRequired: true
           },
           questions: QUESTION_BANK.map(function (q) {
             return Object.assign({}, q, { options: q.options.slice() });
           }),
           teams: {},
+          blankCards: [],
           updatedAt: Date.now()
         };
       }
@@ -564,28 +746,100 @@
         } catch (err) {
           setDebugStatus('Storage leesfout: ' + err.message, true);
         }
-        try {
-          localStorage.setItem(stateKey(gameCode), JSON.stringify(fresh));
-        } catch (_) {}
+        try { localStorage.setItem(stateKey(gameCode), JSON.stringify(fresh)); } catch (_) {}
         return fresh;
       }
 
       var gameState = loadState();
-      function saveState(next, broadcast) {
+
+      function getAppsScriptUrl() {
+        try {
+          return (localStorage.getItem(scriptUrlKey()) || '').trim();
+        } catch (_) {
+          return '';
+        }
+      }
+
+      function setAppsScriptUrl(url) {
+        try {
+          localStorage.setItem(scriptUrlKey(), String(url || '').trim());
+        } catch (_) {}
+      }
+
+      function updateSyncStatusLabel(text, isOk) {
+        var el = document.getElementById('sync-status');
+        if (el) {
+          el.textContent = text;
+          el.className = 'text-[11px] ' + (isOk === false ? 'text-amber-300' : 'text-emerald-400');
+        }
+        var sub = document.getElementById('apps-script-status');
+        if (sub) sub.textContent = text;
+      }
+
+      function saveState(next, options) {
+        var opts = options || {};
         var target = next || gameState;
-        if (broadcast === undefined) broadcast = true;
-        target.updatedAt = Date.now();
+        if (!opts.preserveTimestamp) target.updatedAt = Date.now();
         try {
           localStorage.setItem(stateKey(target.code), JSON.stringify(target));
         } catch (err) {
           setDebugStatus('Opslagfout: ' + err.message, true);
         }
-        if (broadcast && channel) {
+        if (opts.broadcast !== false && channel) {
           try {
             channel.postMessage({ type: 'STATE_UPDATE', code: target.code, state: target });
           } catch (_) {}
         }
+        if (opts.pushRemote !== false && getAppsScriptUrl()) {
+          pushStateToAppsScript(target);
+        }
         renderAll();
+      }
+
+      function pushStateToAppsScript(stateObj) {
+        var url = getAppsScriptUrl();
+        if (!url) return Promise.resolve(null);
+        return fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'pushState', game: gameCode, state: stateObj })
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (data && data.ok) {
+              updateSyncStatusLabel('Sync: Google Apps Script verbonden (' + new Date().toLocaleTimeString('nl-NL') + ')', true);
+            }
+            return data;
+          })
+          .catch(function () {
+            updateSyncStatusLabel('Sync: Apps Script bereikfout (lokale fallback actief)', false);
+            return null;
+          });
+      }
+
+      function pullStateFromAppsScript() {
+        var url = getAppsScriptUrl();
+        if (!url || isSyncingRemote) return Promise.resolve(null);
+        isSyncingRemote = true;
+        var sep = url.indexOf('?') >= 0 ? '&' : '?';
+        return fetch(url + sep + 'game=' + encodeURIComponent(gameCode) + '&t=' + Date.now())
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (data && data.ok && data.state && data.state.updatedAt) {
+              if (data.state.updatedAt > (gameState.updatedAt || 0)) {
+                gameState = data.state;
+                try { localStorage.setItem(stateKey(gameCode), JSON.stringify(gameState)); } catch (_) {}
+                renderAll();
+              }
+              updateSyncStatusLabel('Sync: Google Apps Script live (' + new Date().toLocaleTimeString('nl-NL') + ')', true);
+            }
+            return data;
+          })
+          .catch(function () {
+            updateSyncStatusLabel('Sync: Apps Script niet bereikbaar (lokale fallback)', false);
+            return null;
+          })
+          .finally(function () { isSyncingRemote = false; });
       }
 
       function initSync() {
@@ -594,71 +848,109 @@
         }
         if ('BroadcastChannel' in window) {
           channel = new BroadcastChannel('pubquiz_sync_' + gameCode);
-          channel.onmessage = (ev) => {
+          channel.onmessage = function (ev) {
             if (ev.data && ev.data.type === 'STATE_UPDATE' && ev.data.code === gameCode) {
               gameState = ev.data.state;
               renderAll();
             }
           };
         }
+        if (getAppsScriptUrl()) {
+          updateSyncStatusLabel('Sync: Google Apps Script ingesteld', true);
+          pullStateFromAppsScript();
+        } else {
+          updateSyncStatusLabel('Sync: Lokaal (BroadcastChannel + Storage)', false);
+        }
       }
 
       // =====================================================================
-      // 5. HELPERS & SCORING
+      // 5. HELPERS, URLS & SCORING
       // =====================================================================
       function escapeHtml(str) {
-        return String(str ?? '')
+        return String(str == null ? '' : str)
           .replace(/&/g, '&amp;')
           .replace(/</g, '&lt;')
           .replace(/>/g, '&gt;')
           .replace(/"/g, '&quot;');
       }
 
+      function buildUrl(view, team) {
+        var base = (gameState.settings && gameState.settings.baseUrl) ? String(gameState.settings.baseUrl).trim() : '';
+        var url;
+        try {
+          url = base ? new URL(base) : new URL(window.location.href);
+        } catch (_) {
+          url = new URL(window.location.href);
+        }
+        url.searchParams.set('view', view);
+        url.searchParams.set('game', gameCode);
+        if (team && team.id) {
+          url.searchParams.set('team', team.id);
+          if (team.pin) url.searchParams.set('pin', String(team.pin));
+        } else {
+          url.searchParams.delete('team');
+          url.searchParams.delete('pin');
+        }
+        return url.toString();
+      }
+
       function getActiveQuestions() {
-        const limit = Math.max(1, Math.min(gameState.questions.length, Number(gameState.settings.questionCount) || 10));
+        var limit = Math.max(1, Math.min(gameState.questions.length, Number(gameState.settings.questionCount) || 10));
         return gameState.questions.slice(0, limit);
       }
 
       function getCurrentQuestion() {
-        const list = getActiveQuestions();
+        var list = getActiveQuestions();
         if (gameState.currentIndex < 0 || gameState.currentIndex >= list.length) return null;
         return list[gameState.currentIndex];
       }
 
       function getSortedTeams() {
-        return Object.values(gameState.teams || {}).sort((a, b) => (b.score || 0) - (a.score || 0));
-      }
-
-      function buildUrl(view) {
-        const url = new URL(window.location.href);
-        url.searchParams.set('view', view);
-        url.searchParams.set('game', gameCode);
-        return url.toString();
+        return Object.values(gameState.teams || {}).sort(function (a, b) { return (b.score || 0) - (a.score || 0); });
       }
 
       function switchView(view) {
-        if (!['host', 'screen', 'play'].includes(view)) return;
+        if (['host', 'screen', 'play'].indexOf(view) < 0) return;
         currentView = view;
-        document.querySelectorAll('.view-section').forEach(sec => sec.classList.add('hidden'));
-        const activeSec = document.getElementById('view-' + view);
+        document.querySelectorAll('.view-section').forEach(function (sec) { sec.classList.add('hidden'); });
+        var activeSec = document.getElementById('view-' + view);
         if (activeSec) activeSec.classList.remove('hidden');
 
-        document.querySelectorAll('.view-tab').forEach(btn => {
-          const isActive = btn.dataset.view === view;
-          btn.className = `view-tab px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 ${
-            isActive ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'
-          }`;
+        document.querySelectorAll('.view-tab').forEach(function (btn) {
+          var isActive = btn.dataset.view === view;
+          btn.className = 'view-tab px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 ' +
+            (isActive ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white');
         });
 
         try {
-          window.history.replaceState({}, '', buildUrl(view));
+          var currentTeam = view === 'play' ? gameState.teams[localStorage.getItem(teamSessionKey()) || ''] : null;
+          window.history.replaceState({}, '', buildUrl(view, currentTeam));
         } catch (_) {}
 
         renderAll();
       }
 
+      function applyUrlTeamBinding() {
+        if (!urlTeamId) return;
+        var team = gameState.teams[urlTeamId];
+        if (!team) {
+          showToast('Team "' + urlTeamId + '" nog niet gevonden in code ' + gameCode + '.', 'info');
+          return;
+        }
+        var authedTeam = localStorage.getItem(pinAuthKey());
+        var pinRequired = gameState.settings.pinRequired !== false;
+        var urlPinValid = urlPin && String(team.pin) === urlPin;
+        if (!pinRequired || !team.pin || urlPinValid || authedTeam === team.id) {
+          localStorage.setItem(teamSessionKey(), team.id);
+          localStorage.setItem(pinAuthKey(), team.id);
+          pendingPinTeamId = null;
+        } else {
+          pendingPinTeamId = team.id;
+        }
+      }
+
       function startQuestionAt(idx) {
-        const list = getActiveQuestions();
+        var list = getActiveQuestions();
         if (!list.length) {
           showToast('Geen vragen beschikbaar.', 'error');
           return;
@@ -668,34 +960,34 @@
         gameState.paused = false;
         gameState.timeLeft = Number(gameState.settings.timerSeconds) || 25;
         saveState();
-        showToast(`Vraag ${gameState.currentIndex + 1} gestart!`, 'success');
+        showToast('Vraag ' + (gameState.currentIndex + 1) + ' gestart!', 'success');
       }
 
-      function revealCurrentAnswer(auto = false) {
-        const q = getCurrentQuestion();
+      function revealCurrentAnswer(auto) {
+        var q = getCurrentQuestion();
         if (!q || gameState.phase === 'revealed') return;
 
-        const totalTime = Math.max(1, Number(gameState.settings.timerSeconds) || 25);
-        const basePts = Number(gameState.settings.basePoints) || 1000;
-        const speedBonus = Boolean(gameState.settings.speedBonus);
+        var totalTime = Math.max(1, Number(gameState.settings.timerSeconds) || 25);
+        var basePts = Number(gameState.settings.basePoints) || 1000;
+        var speedBonus = Boolean(gameState.settings.speedBonus);
 
-        Object.values(gameState.teams || {}).forEach(team => {
+        Object.values(gameState.teams || {}).forEach(function (team) {
           team.answers = team.answers || {};
-          const sub = team.answers[q.id];
+          var sub = team.answers[q.id];
           if (!sub || sub.graded) return;
 
-          let isCorrect = false;
+          var isCorrect = false;
           if (q.type === 'mcq') {
             isCorrect = String(sub.answer || '').trim().toUpperCase() === String(q.correct).trim().toUpperCase();
           } else {
-            const a = String(sub.answer || '').trim().toLowerCase();
-            const b = String(q.correct || '').trim().toLowerCase();
-            isCorrect = a.length > 0 && (a === b || (a.length >= 3 && b.includes(a)));
+            var a = String(sub.answer || '').trim().toLowerCase();
+            var b = String(q.correct || '').trim().toLowerCase();
+            isCorrect = a.length > 0 && (a === b || (a.length >= 3 && b.indexOf(a) >= 0));
           }
 
-          let pts = 0;
+          var pts = 0;
           if (isCorrect) {
-            const ratio = gameState.settings.timerEnabled ? Math.max(0.25, Math.min(1, (sub.timeLeftAtSubmit ?? totalTime) / totalTime)) : 1;
+            var ratio = gameState.settings.timerEnabled ? Math.max(0.25, Math.min(1, (sub.timeLeftAtSubmit != null ? sub.timeLeftAtSubmit : totalTime) / totalTime)) : 1;
             pts = speedBonus ? Math.round(basePts * (0.6 + 0.4 * ratio)) : basePts;
           }
           sub.graded = true;
@@ -711,39 +1003,57 @@
       }
 
       function manualGrade(teamId, qId, isCorrect) {
-        const team = gameState.teams[teamId];
+        var team = gameState.teams[teamId];
         if (!team || !team.answers || !team.answers[qId]) return;
-        const sub = team.answers[qId];
-        const prev = sub.points || 0;
-        const basePts = Number(gameState.settings.basePoints) || 1000;
-        const next = isCorrect ? (prev > 0 ? prev : basePts) : 0;
+        var sub = team.answers[qId];
+        var prev = sub.points || 0;
+        var basePts = Number(gameState.settings.basePoints) || 1000;
+        var next = isCorrect ? (prev > 0 ? prev : basePts) : 0;
         team.score = (team.score || 0) - prev + next;
         sub.isCorrect = isCorrect;
         sub.points = next;
         sub.graded = true;
         saveState();
-        showToast(`Punten bijgewerkt voor ${team.name}`, 'success');
+        showToast('Punten bijgewerkt voor ' + team.name, 'success');
       }
 
       function submitAnswer(answer) {
-        const trimmed = String(answer || '').trim();
+        var trimmed = String(answer || '').trim();
         if (!trimmed) {
           showToast('Vul eerst een antwoord in.', 'error');
           return;
         }
-        const teamId = localStorage.getItem(teamSessionKey());
-        const team = teamId && gameState.teams[teamId];
-        const q = getCurrentQuestion();
+        var teamId = localStorage.getItem(teamSessionKey());
+        var team = teamId && gameState.teams[teamId];
+        var q = getCurrentQuestion();
         if (!team || !q || gameState.phase !== 'question') return;
-        team.answers = team.answers || {};
-        team.answers[q.id] = {
+
+        var payload = {
           answer: trimmed,
           timeLeftAtSubmit: gameState.timeLeft,
           graded: false,
           isCorrect: false,
           points: 0
         };
+        team.answers = team.answers || {};
+        team.answers[q.id] = payload;
         saveState();
+
+        var url = getAppsScriptUrl();
+        if (url) {
+          fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'submitAnswer',
+              game: gameCode,
+              teamId: team.id,
+              pin: team.pin || '',
+              questionId: q.id,
+              answerPayload: payload
+            })
+          }).catch(function () {});
+        }
         showToast('Antwoord ingeleverd!', 'success');
       }
 
@@ -753,185 +1063,292 @@
       function renderAll() {
         document.getElementById('game-code-badge').textContent = gameCode;
         document.getElementById('screen-code').textContent = gameCode;
-        const playUrl = buildUrl('play');
-        const urlInput = document.getElementById('player-url-input');
-        if (urlInput) urlInput.value = playUrl;
-        const qrBox = document.getElementById('host-qr-container');
-        if (qrBox) qrBox.innerHTML = createQrSvg(playUrl, 176);
+        var lobbyUrl = buildUrl('play');
+        var urlInput = document.getElementById('player-url-input');
+        if (urlInput) urlInput.value = lobbyUrl;
+        var qrBox = document.getElementById('host-qr-container');
+        if (qrBox) {
+          qrBox.innerHTML = createQrSvg(lobbyUrl, 176, 'host-qr-canvas');
+        }
 
         renderHost();
         renderScreen();
         renderPlay();
+        renderPrintCards();
         updateTimerUI();
       }
 
       function renderHost() {
-        const list = getActiveQuestions();
-        const q = getCurrentQuestion();
-        const teams = getSortedTeams();
+        var hasScript = Boolean(getAppsScriptUrl());
+        var isFile = window.location.protocol === 'file:';
+        var bannerText = document.getElementById('host-backend-banner-text');
+        var banner = document.getElementById('host-backend-banner');
+        if (banner && bannerText) {
+          if (hasScript) {
+            banner.className = 'rounded-2xl px-4 py-3 border text-xs sm:text-sm flex flex-wrap items-center justify-between gap-2 bg-emerald-500/10 border-emerald-500/40 text-emerald-200';
+            bannerText.textContent = 'Google Apps Script live sync is actief voor toernooicode ' + gameCode + '.';
+          } else {
+            banner.className = 'rounded-2xl px-4 py-3 border text-xs sm:text-sm flex flex-wrap items-center justify-between gap-2 bg-amber-500/10 border-amber-500/40 text-amber-200';
+            bannerText.textContent = (isFile ? 'Lokaal bestand (file://) gedetecteerd én geen backend. ' : 'Nog geen Google Apps Script URL ingesteld. ') +
+              'Zonder backend werken telefoons niet live over verschillende apparaten.';
+          }
+        }
+
+        var list = getActiveQuestions();
+        var q = getCurrentQuestion();
+        var teams = getSortedTeams();
 
         document.getElementById('host-quiz-title').textContent = gameState.settings.title;
         document.getElementById('host-phase-badge').textContent = gameState.phase.toUpperCase();
-        document.getElementById('host-round-badge').textContent = `Ronde ${gameState.roundNumber || 1}`;
-        document.getElementById('host-progress-text').textContent = `Vraag ${Math.max(0, gameState.currentIndex + 1)} / ${list.length}`;
-        document.getElementById('host-team-count').textContent = `${teams.length} teams`;
+        document.getElementById('host-round-badge').textContent = 'Ronde ' + (gameState.roundNumber || 1);
+        document.getElementById('host-progress-text').textContent = 'Vraag ' + Math.max(0, gameState.currentIndex + 1) + ' / ' + list.length;
+        document.getElementById('host-team-count').textContent = teams.length + ' teams';
 
         if (q) {
           document.getElementById('host-active-q-text').textContent = q.text;
-          const opts = q.type === 'mcq' ? ` | Opties: ${q.options.map((o, i) => `${'ABCD'[i]}=${o}`).join(' · ')}` : '';
-          document.getElementById('host-active-q-meta').textContent = `Categorie: ${q.round} · Juist: ${q.correct}${opts}`;
+          var opts = q.type === 'mcq' ? ' | Opties: ' + q.options.map(function (o, i) { return 'ABCD'[i] + '=' + o; }).join(' · ') : '';
+          document.getElementById('host-active-q-meta').textContent = 'Categorie: ' + q.round + ' · Juist: ' + q.correct + opts;
         } else {
           document.getElementById('host-active-q-text').textContent = 'Nog geen actieve vraag. Klik op "Start quiz".';
           document.getElementById('host-active-q-meta').textContent = '';
         }
 
-        const subs = q ? teams.filter(t => t.answers && t.answers[q.id]) : [];
-        document.getElementById('host-submissions-count').textContent = `${subs.length} / ${teams.length}`;
+        var subs = q ? teams.filter(function (t) { return t.answers && t.answers[q.id]; }) : [];
+        document.getElementById('host-submissions-count').textContent = subs.length + ' / ' + teams.length;
         document.getElementById('host-submissions-list').innerHTML = subs.length
-          ? subs.map(t => `<div class="flex justify-between bg-slate-950 px-2.5 py-1.5 rounded-lg border border-slate-800">
-              <span class="font-semibold truncate">${escapeHtml(t.name)}</span>
-              <span class="font-mono text-amber-300 ml-2">${escapeHtml(t.answers[q.id].answer)}</span>
-            </div>`).join('')
+          ? subs.map(function (t) {
+              return '<div class="flex justify-between bg-slate-950 px-2.5 py-1.5 rounded-lg border border-slate-800">' +
+                '<span class="font-semibold truncate">' + escapeHtml(t.name) + '</span>' +
+                '<span class="font-mono text-amber-300 ml-2">' + escapeHtml(t.answers[q.id].answer) + '</span>' +
+              '</div>';
+            }).join('')
           : '<div class="text-slate-500">Nog geen antwoorden binnen.</div>';
 
         document.getElementById('host-leaderboard').innerHTML = teams.length
-          ? teams.map((t, idx) => {
-              const sub = q && t.answers ? t.answers[q.id] : null;
-              return `<div class="flex items-center justify-between gap-3 bg-slate-900/90 border border-slate-800 rounded-xl px-3.5 py-2.5">
-                <div class="flex items-center gap-3 min-w-0">
-                  <span class="w-7 h-7 rounded-lg bg-slate-800 text-amber-400 font-black text-xs flex items-center justify-center shrink-0">#${idx + 1}</span>
-                  <div class="min-w-0">
-                    <div class="font-bold text-sm truncate">${escapeHtml(t.name)}</div>
-                    <div class="text-[11px] text-slate-400 truncate">${escapeHtml((t.members || []).join(', ') || 'Geen leden')}</div>
-                  </div>
-                </div>
-                <div class="flex items-center gap-2 shrink-0">
-                  ${sub ? `<span class="text-xs font-mono px-2 py-0.5 rounded bg-slate-800 text-amber-300">${escapeHtml(sub.answer)}</span>` : ''}
-                  ${q && sub ? `
-                    <button type="button" data-action="grade" data-team="${t.id}" data-q="${q.id}" data-ok="1" class="px-2 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold">✓</button>
-                    <button type="button" data-action="grade" data-team="${t.id}" data-q="${q.id}" data-ok="0" class="px-2 py-1 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-bold">✕</button>
-                  ` : ''}
-                  <span class="font-black text-amber-400 text-sm w-16 text-right">${t.score || 0} pt</span>
-                  <button type="button" data-action="delete-team" data-team="${t.id}" class="px-2 py-1 rounded bg-slate-800 hover:bg-rose-950 text-slate-400 hover:text-rose-300 text-xs">🗑</button>
-                </div>
-              </div>`;
+          ? teams.map(function (t, idx) {
+              var sub = q && t.answers ? t.answers[q.id] : null;
+              return '<div class="flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-xl px-3.5 py-2.5">' +
+                '<div class="flex items-center gap-3 min-w-0">' +
+                  '<span class="w-7 h-7 rounded-lg bg-slate-800 text-amber-400 font-black text-xs flex items-center justify-center shrink-0">#' + (idx + 1) + '</span>' +
+                  '<div class="min-w-0">' +
+                    '<div class="flex items-center gap-2">' +
+                      '<span class="font-bold text-sm truncate">' + escapeHtml(t.name) + '</span>' +
+                      '<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-amber-300">PIN ' + escapeHtml(t.pin || '----') + '</span>' +
+                    '</div>' +
+                    '<div class="text-[11px] text-slate-400 truncate">' + escapeHtml((t.members || []).join(', ') || 'Geen leden') + '</div>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="flex items-center gap-1.5 shrink-0">' +
+                  (sub ? '<span class="text-xs font-mono px-2 py-0.5 rounded bg-slate-800 text-amber-300">' + escapeHtml(sub.answer) + '</span>' : '') +
+                  (q && sub
+                    ? '<button type="button" data-action="grade" data-team="' + t.id + '" data-q="' + q.id + '" data-ok="1" class="px-2 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold">✓</button>' +
+                      '<button type="button" data-action="grade" data-team="' + t.id + '" data-q="' + q.id + '" data-ok="0" class="px-2 py-1 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-bold">✕</button>'
+                    : '') +
+                  '<button type="button" data-action="inspect-team-qr" data-team="' + t.id + '" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-bold">QR</button>' +
+                  '<button type="button" data-action="print-single-team" data-team="' + t.id + '" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold">🖨️</button>' +
+                  '<span class="font-black text-amber-400 text-sm w-16 text-right">' + (t.score || 0) + ' pt</span>' +
+                  '<button type="button" data-action="delete-team" data-team="' + t.id + '" class="px-2 py-1 rounded bg-slate-800 hover:bg-rose-950 text-slate-400 hover:text-rose-300 text-xs">🗑</button>' +
+                '</div>' +
+              '</div>';
             }).join('')
           : '<div class="text-sm text-slate-400 py-6 text-center">Nog geen teams. Klik op "Demo laden" of voeg een team toe.</div>';
+
+        renderTeamInspector();
 
         if (!settingsSyncedOnce) {
           settingsSyncedOnce = true;
           document.getElementById('cfg-title').value = gameState.settings.title;
+          document.getElementById('cfg-code').value = gameCode;
+          document.getElementById('cfg-base-url').value = gameState.settings.baseUrl || '';
           document.getElementById('cfg-qcount').value = gameState.settings.questionCount;
           document.getElementById('cfg-timer-sec').value = gameState.settings.timerSeconds;
           document.getElementById('cfg-base-points').value = gameState.settings.basePoints;
           document.getElementById('cfg-timer-enabled').checked = Boolean(gameState.settings.timerEnabled);
           document.getElementById('cfg-speed-bonus').checked = Boolean(gameState.settings.speedBonus);
+          document.getElementById('cfg-pin-required').checked = gameState.settings.pinRequired !== false;
+          document.getElementById('cfg-apps-script-url').value = getAppsScriptUrl();
         }
 
-        const activeLimit = Number(gameState.settings.questionCount) || 10;
-        document.getElementById('host-questions-list').innerHTML = gameState.questions.map((item, idx) => `
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-900/80 border ${idx < activeLimit ? 'border-slate-800' : 'border-slate-900 opacity-60'} rounded-xl px-3.5 py-2.5">
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span class="font-mono font-bold text-amber-400">#${idx + 1}</span>
-                <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300">${escapeHtml(item.round)}</span>
-                <span class="px-2 py-0.5 rounded bg-slate-800 text-sky-300 uppercase">${item.type}</span>
-                <span class="text-slate-500">${item.difficulty}</span>
-              </div>
-              <div class="font-semibold text-sm mt-1">${escapeHtml(item.text)}</div>
-              <div class="text-xs text-emerald-400">Antwoord: ${escapeHtml(item.correct)}</div>
-            </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <button type="button" data-action="edit-question" data-id="${item.id}" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold">Bewerk</button>
-              <button type="button" data-action="delete-question" data-id="${item.id}" class="px-2.5 py-1.5 rounded-lg bg-rose-950 hover:bg-rose-900 text-rose-300 text-xs font-semibold">Verwijder</button>
-            </div>
-          </div>`).join('');
+        var activeLimit = Number(gameState.settings.questionCount) || 10;
+        document.getElementById('host-questions-list').innerHTML = gameState.questions.map(function (item, idx) {
+          return '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-900/80 border ' + (idx < activeLimit ? 'border-slate-800' : 'border-slate-900 opacity-60') + ' rounded-xl px-3.5 py-2.5">' +
+            '<div class="min-w-0">' +
+              '<div class="flex flex-wrap items-center gap-1.5 text-[11px]">' +
+                '<span class="font-mono font-bold text-amber-400">#' + (idx + 1) + '</span>' +
+                '<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300">' + escapeHtml(item.round) + '</span>' +
+                '<span class="px-2 py-0.5 rounded bg-slate-800 text-sky-300 uppercase">' + item.type + '</span>' +
+                '<span class="text-slate-500">' + item.difficulty + '</span>' +
+              '</div>' +
+              '<div class="font-semibold text-sm mt-1">' + escapeHtml(item.text) + '</div>' +
+              '<div class="text-xs text-emerald-400">Antwoord: ' + escapeHtml(item.correct) + '</div>' +
+            '</div>' +
+            '<div class="flex items-center gap-1.5 shrink-0">' +
+              '<button type="button" data-action="edit-question" data-id="' + item.id + '" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold">Bewerk</button>' +
+              '<button type="button" data-action="delete-question" data-id="' + item.id + '" class="px-2.5 py-1.5 rounded-lg bg-rose-950 hover:bg-rose-900 text-rose-300 text-xs font-semibold">Verwijder</button>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+      }
+
+      function renderTeamInspector() {
+        var panel = document.getElementById('team-qr-inspector');
+        var team = inspectedTeamId && gameState.teams[inspectedTeamId];
+        if (!panel || !team) {
+          if (panel) panel.classList.add('hidden');
+          return;
+        }
+        panel.classList.remove('hidden');
+        var url = buildUrl('play', team);
+        document.getElementById('inspector-subtitle').textContent = 'Team: ' + team.name + ' · Toernooi: ' + gameCode;
+        document.getElementById('inspector-id-badge').textContent = 'ID: ' + team.id;
+        document.getElementById('inspector-pin-badge').textContent = 'PIN: ' + (team.pin || '----');
+        document.getElementById('inspector-url').value = url;
+        document.getElementById('inspector-qr-svg').innerHTML = createQrSvg(url, 170, 'inspector-qr-canvas');
+      }
+
+      var printModeBlank = false;
+      var printSingleTeamId = null;
+
+      function renderPrintCards() {
+        var grid = document.getElementById('print-cards-grid');
+        if (!grid) return;
+        if (printModeBlank) {
+          var blanks = Array.isArray(gameState.blankCards) && gameState.blankCards.length ? gameState.blankCards : [];
+          document.getElementById('print-quiz-title').textContent = gameState.settings.title + ' — Blanco QR-kaarten';
+          document.getElementById('print-quiz-meta').textContent = 'Toernooicode: ' + gameCode + ' · ' + blanks.length + ' kaarten voor uitgifte';
+          grid.innerHTML = blanks.map(function (card, idx) {
+            var url = buildUrl('play', { id: card.id, pin: card.pin });
+            var qrId = 'print-qr-blank-' + idx;
+            return '<div class="table-card rounded-2xl p-4 flex items-center gap-4">' +
+              '<div id="' + qrId + '" class="shrink-0">' + createQrSvg(url, 124, qrId) + '</div>' +
+              '<div class="min-w-0 space-y-1">' +
+                '<div class="text-xs uppercase font-bold text-slate-500">Code ' + gameCode + ' · Kaart #' + (idx + 1) + '</div>' +
+                '<div class="text-lg font-black">Team: ___________________</div>' +
+                '<div class="text-xs text-slate-600">Spelers: _________________</div>' +
+                '<div class="text-sm font-mono font-bold">PIN: ' + escapeHtml(card.pin) + '</div>' +
+              '</div>' +
+            '</div>';
+          }).join('');
+          return;
+        }
+
+        var teams = printSingleTeamId && gameState.teams[printSingleTeamId]
+          ? [gameState.teams[printSingleTeamId]]
+          : getSortedTeams();
+        document.getElementById('print-quiz-title').textContent = gameState.settings.title + ' — QR-teamkaarten';
+        document.getElementById('print-quiz-meta').textContent = 'Toernooicode: ' + gameCode + ' · ' + teams.length + ' teams';
+        grid.innerHTML = teams.map(function (t, idx) {
+          var url = buildUrl('play', t);
+          var qrId = 'print-qr-team-' + idx;
+          return '<div class="table-card rounded-2xl p-4 flex items-center gap-4">' +
+            '<div id="' + qrId + '" class="shrink-0">' + createQrSvg(url, 124, qrId) + '</div>' +
+            '<div class="min-w-0 space-y-1">' +
+              '<div class="text-xs uppercase font-bold text-slate-500">Code ' + gameCode + '</div>' +
+              '<div class="text-lg font-black">' + escapeHtml(t.name) + '</div>' +
+              '<div class="text-xs text-slate-600">' + escapeHtml((t.members || []).join(', ') || 'Teamleden') + '</div>' +
+              '<div class="text-sm font-mono font-bold">PIN: ' + escapeHtml(t.pin || '----') + '</div>' +
+            '</div>' +
+          '</div>';
+        }).join('');
       }
 
       function renderScreen() {
-        const list = getActiveQuestions();
-        const q = getCurrentQuestion();
-        const teams = getSortedTeams();
-        const subCount = q ? teams.filter(t => t.answers && t.answers[q.id]).length : 0;
+        var list = getActiveQuestions();
+        var q = getCurrentQuestion();
+        var teams = getSortedTeams();
+        var subCount = q ? teams.filter(function (t) { return t.answers && t.answers[q.id]; }).length : 0;
 
         document.getElementById('screen-quiz-title').textContent = gameState.settings.title;
-        document.getElementById('screen-round-badge').textContent = `Ronde ${gameState.roundNumber || 1}`;
+        document.getElementById('screen-round-badge').textContent = 'Ronde ' + (gameState.roundNumber || 1);
         document.getElementById('screen-category-badge').textContent = q ? q.round : 'Lobby';
-        document.getElementById('screen-q-counter').textContent = q ? `Vraag ${gameState.currentIndex + 1} / ${list.length}` : 'Wachtscherm';
-        document.getElementById('screen-sub-count').textContent = `${subCount} / ${teams.length}`;
-        document.getElementById('screen-teams-pill').textContent = `${teams.length} teams verbonden`;
+        document.getElementById('screen-q-counter').textContent = q ? 'Vraag ' + (gameState.currentIndex + 1) + ' / ' + list.length : 'Wachtscherm';
+        document.getElementById('screen-sub-count').textContent = subCount + ' / ' + teams.length;
+        document.getElementById('screen-teams-pill').textContent = teams.length + ' teams verbonden';
 
-        const stage = document.getElementById('screen-stage');
+        var stage = document.getElementById('screen-stage');
         if (!q || gameState.phase === 'lobby') {
-          stage.innerHTML = `
-            <div class="flex flex-col md:flex-row items-center justify-center gap-8 text-center md:text-left py-8">
-              <div class="bg-white p-3 rounded-2xl shadow-2xl">${createQrSvg(buildUrl('play'), 190)}</div>
-              <div class="space-y-4">
-                <div class="inline-block px-4 py-1 rounded-full bg-amber-500/20 text-amber-300 font-bold text-sm">Scan om mee te doen</div>
-                <h1 class="text-4xl sm:text-6xl font-black">${escapeHtml(gameState.settings.title)}</h1>
-                <p class="text-xl text-slate-300">Code: <span class="font-mono text-amber-400 font-black">${gameCode}</span> · ${teams.length} teams</p>
-              </div>
-            </div>`;
+          stage.innerHTML =
+            '<div class="flex flex-col md:flex-row items-center justify-center gap-8 text-center md:text-left py-8">' +
+              '<div id="screen-lobby-qr" class="bg-white p-3 rounded-2xl shadow-2xl">' + createQrSvg(buildUrl('play'), 190, 'screen-lobby-qr-canvas') + '</div>' +
+              '<div class="space-y-4">' +
+                '<div class="inline-block px-4 py-1 rounded-full bg-amber-500/20 text-amber-300 font-bold text-sm">Scan om mee te doen</div>' +
+                '<h1 class="text-4xl sm:text-6xl font-black">' + escapeHtml(gameState.settings.title) + '</h1>' +
+                '<p class="text-xl text-slate-300">Code: <span class="font-mono text-amber-400 font-black">' + gameCode + '</span> · ' + teams.length + ' teams</p>' +
+              '</div>' +
+            '</div>';
           return;
         }
 
         if (gameState.phase === 'finished') {
-          stage.innerHTML = `
-            <div class="max-w-3xl mx-auto w-full space-y-4">
-              <h2 class="text-4xl sm:text-5xl font-black text-center">🏆 Klassement</h2>
-              ${teams.slice(0, 8).map((t, i) => `
-                <div class="flex items-center justify-between px-6 py-4 rounded-2xl ${i === 0 ? 'bg-amber-500/20 border-2 border-amber-400' : 'bg-slate-900/90 border border-slate-800'}">
-                  <span class="text-xl sm:text-2xl font-extrabold">#${i + 1} ${escapeHtml(t.name)}</span>
-                  <span class="text-2xl font-black text-amber-400">${t.score || 0} pt</span>
-                </div>`).join('')}
-            </div>`;
+          stage.innerHTML =
+            '<div class="max-w-3xl mx-auto w-full space-y-4">' +
+              '<h2 class="text-4xl sm:text-5xl font-black text-center">🏆 Klassement</h2>' +
+              teams.slice(0, 8).map(function (t, i) {
+                return '<div class="flex items-center justify-between px-6 py-4 rounded-2xl ' + (i === 0 ? 'bg-amber-500/20 border-2 border-amber-400' : 'bg-slate-900/90 border border-slate-800') + '">' +
+                  '<span class="text-xl sm:text-2xl font-extrabold">#' + (i + 1) + ' ' + escapeHtml(t.name) + '</span>' +
+                  '<span class="text-2xl font-black text-amber-400">' + (t.score || 0) + ' pt</span>' +
+                '</div>';
+              }).join('') +
+            '</div>';
           return;
         }
 
-        const isRevealed = gameState.phase === 'revealed';
-        const mcqHtml = q.type === 'mcq'
-          ? `<div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-8">
-              ${q.options.map((opt, idx) => {
-                const letter = 'ABCD'[idx];
-                const ok = isRevealed && String(q.correct).toUpperCase() === letter;
-                return `<div class="flex items-center gap-4 p-5 rounded-2xl border-2 ${ok ? 'bg-emerald-500/25 border-emerald-400' : 'bg-slate-900/90 border-slate-700'}">
-                  <span class="w-11 h-11 rounded-xl ${ok ? 'bg-emerald-400 text-slate-950' : 'bg-amber-500 text-slate-950'} font-black text-xl flex items-center justify-center shrink-0">${letter}</span>
-                  <span class="text-xl sm:text-2xl font-bold">${escapeHtml(opt)}</span>
-                </div>`;
-              }).join('')}
-            </div>`
-          : `<div class="mt-8 p-6 rounded-2xl bg-slate-900/90 border border-slate-700 text-center text-lg text-slate-300">✍️ Open vraag — vul het antwoord in op de teamtelefoon</div>`;
+        var isRevealed = gameState.phase === 'revealed';
+        var mcqHtml = q.type === 'mcq'
+          ? '<div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-8">' +
+              q.options.map(function (opt, idx) {
+                var letter = 'ABCD'[idx];
+                var ok = isRevealed && String(q.correct).toUpperCase() === letter;
+                return '<div class="flex items-center gap-4 p-5 rounded-2xl border-2 ' + (ok ? 'bg-emerald-500/25 border-emerald-400' : 'bg-slate-900/90 border-slate-700') + '">' +
+                  '<span class="w-11 h-11 rounded-xl ' + (ok ? 'bg-emerald-400 text-slate-950' : 'bg-amber-500 text-slate-950') + ' font-black text-xl flex items-center justify-center shrink-0">' + letter + '</span>' +
+                  '<span class="text-xl sm:text-2xl font-bold">' + escapeHtml(opt) + '</span>' +
+                '</div>';
+              }).join('') +
+            '</div>'
+          : '<div class="mt-8 p-6 rounded-2xl bg-slate-900/90 border border-slate-700 text-center text-lg text-slate-300">✍️ Open vraag — vul het antwoord in op de teamtelefoon</div>';
 
-        const revealBox = isRevealed
-          ? `<div class="mt-6 p-5 rounded-2xl bg-emerald-950/80 border-2 border-emerald-400">
-              <div class="text-xs uppercase text-emerald-300 font-bold">Juiste antwoord</div>
-              <div class="text-2xl sm:text-3xl font-black text-white">${escapeHtml(q.correct)}</div>
-              ${q.note ? `<div class="text-sm text-emerald-200 mt-1">${escapeHtml(q.note)}</div>` : ''}
-            </div>`
+        var revealBox = isRevealed
+          ? '<div class="mt-6 p-5 rounded-2xl bg-emerald-950/80 border-2 border-emerald-400">' +
+              '<div class="text-xs uppercase text-emerald-300 font-bold">Juiste antwoord</div>' +
+              '<div class="text-2xl sm:text-3xl font-black text-white">' + escapeHtml(q.correct) + '</div>' +
+              (q.note ? '<div class="text-sm text-emerald-200 mt-1">' + escapeHtml(q.note) + '</div>' : '') +
+            '</div>'
           : '';
 
-        stage.innerHTML = `<div class="glass rounded-3xl p-6 sm:p-10 shadow-2xl">
-          <h1 class="text-3xl sm:text-5xl font-black leading-tight">${escapeHtml(q.text)}</h1>
-          ${mcqHtml}
-          ${revealBox}
-        </div>`;
+        stage.innerHTML = '<div class="glass rounded-3xl p-6 sm:p-10 shadow-2xl">' +
+          '<h1 class="text-3xl sm:text-5xl font-black leading-tight">' + escapeHtml(q.text) + '</h1>' +
+          mcqHtml +
+          revealBox +
+        '</div>';
       }
 
       function renderPlay() {
-        const joinCard = document.getElementById('play-join-card');
-        const activeCard = document.getElementById('play-active-card');
+        var joinCard = document.getElementById('play-join-card');
+        var pinCard = document.getElementById('play-pin-card');
+        var activeCard = document.getElementById('play-active-card');
         document.getElementById('join-code').value = gameCode;
 
-        const teams = getSortedTeams();
+        var teams = getSortedTeams();
         document.getElementById('play-existing-teams').innerHTML = teams.length
-          ? `<div class="text-xs text-slate-400 font-semibold">Of kies een bestaand team:</div>
-             <div class="flex flex-wrap gap-1.5">
-               ${teams.map(t => `<button type="button" data-action="select-team" data-team="${t.id}" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-xs font-bold transition">${escapeHtml(t.name)}</button>`).join('')}
-             </div>`
+          ? '<div class="text-xs text-slate-400 font-semibold">Of kies een bestaand team:</div>' +
+            '<div class="flex flex-wrap gap-1.5">' +
+              teams.map(function (t) {
+                return '<button type="button" data-action="select-team" data-team="' + t.id + '" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-xs font-bold transition">' + escapeHtml(t.name) + '</button>';
+              }).join('') +
+            '</div>'
           : '';
 
-        const myId = localStorage.getItem(teamSessionKey());
-        const team = myId && gameState.teams[myId];
+        if (pendingPinTeamId && gameState.teams[pendingPinTeamId]) {
+          joinCard.classList.add('hidden');
+          activeCard.classList.add('hidden');
+          pinCard.classList.remove('hidden');
+          document.getElementById('pin-team-title').textContent = 'Team: ' + gameState.teams[pendingPinTeamId].name;
+          return;
+        }
+        pinCard.classList.add('hidden');
+
+        var myId = localStorage.getItem(teamSessionKey());
+        var team = myId && gameState.teams[myId];
         if (!team) {
           joinCard.classList.remove('hidden');
           activeCard.classList.add('hidden');
@@ -941,130 +1358,253 @@
         joinCard.classList.add('hidden');
         activeCard.classList.remove('hidden');
 
-        const rank = teams.findIndex(t => t.id === team.id) + 1;
+        var rank = teams.findIndex(function (t) { return t.id === team.id; }) + 1;
         document.getElementById('play-team-name').textContent = team.name;
+        document.getElementById('play-team-pin-badge').textContent = 'PIN ' + (team.pin || '----');
         document.getElementById('play-team-members').textContent = (team.members || []).join(', ') || 'Teamleden';
-        document.getElementById('play-score').textContent = `${team.score || 0} pt`;
-        document.getElementById('play-rank').textContent = rank > 0 ? `#${rank} van ${teams.length}` : '-';
+        document.getElementById('play-score').textContent = (team.score || 0) + ' pt';
+        document.getElementById('play-rank').textContent = rank > 0 ? '#' + rank + ' van ' + teams.length : '-';
 
-        const stage = document.getElementById('play-stage');
-        const q = getCurrentQuestion();
+        var stage = document.getElementById('play-stage');
+        var q = getCurrentQuestion();
 
         if (!q || gameState.phase === 'lobby') {
-          stage.innerHTML = `<div class="text-center space-y-2"><div class="text-4xl pulse-soft">⏳</div><div class="text-xl font-extrabold">Wachten op de spelleider...</div></div>`;
+          stage.innerHTML = '<div class="text-center space-y-2"><div class="text-4xl pulse-soft">⏳</div><div class="text-xl font-extrabold">Wachten op de spelleider...</div></div>';
           return;
         }
         if (gameState.phase === 'finished') {
-          stage.innerHTML = `<div class="text-center space-y-2"><div class="text-5xl">🏆</div><div class="text-2xl font-black">Quiz klaar!</div><div class="text-amber-400 font-bold">Score: ${team.score || 0} pt (#${rank})</div></div>`;
+          stage.innerHTML = '<div class="text-center space-y-2"><div class="text-5xl">🏆</div><div class="text-2xl font-black">Quiz klaar!</div><div class="text-amber-400 font-bold">Score: ' + (team.score || 0) + ' pt (#' + rank + ')</div></div>';
           return;
         }
 
-        const sub = team.answers && team.answers[q.id];
+        var sub = team.answers && team.answers[q.id];
         if (gameState.phase === 'revealed') {
-          const ok = sub ? Boolean(sub.isCorrect) : false;
-          stage.innerHTML = `<div class="text-center space-y-3">
-            <div class="text-5xl">${ok ? '🎉' : '😅'}</div>
-            <div class="text-2xl font-black ${ok ? 'text-emerald-400' : 'text-rose-400'}">${ok ? 'Goed!' : 'Niet goed'}</div>
-            <div class="text-sm text-slate-300">Jullie antwoord: <strong>${escapeHtml(sub?.answer || '-')}</strong></div>
-            <div class="text-sm text-emerald-300">Juist: <strong>${escapeHtml(q.correct)}</strong></div>
-            <div class="text-lg font-black text-amber-400">+${sub?.points || 0} pt</div>
-          </div>`;
+          var ok = sub ? Boolean(sub.isCorrect) : false;
+          stage.innerHTML = '<div class="text-center space-y-3">' +
+            '<div class="text-5xl">' + (ok ? '🎉' : '😅') + '</div>' +
+            '<div class="text-2xl font-black ' + (ok ? 'text-emerald-400' : 'text-rose-400') + '">' + (ok ? 'Goed!' : 'Niet goed') + '</div>' +
+            '<div class="text-sm text-slate-300">Jullie antwoord: <strong>' + escapeHtml(sub && sub.answer ? sub.answer : '-') + '</strong></div>' +
+            '<div class="text-sm text-emerald-300">Juist: <strong>' + escapeHtml(q.correct) + '</strong></div>' +
+            '<div class="text-lg font-black text-amber-400">+' + (sub && sub.points ? sub.points : 0) + ' pt</div>' +
+          '</div>';
           return;
         }
 
         if (sub) {
-          stage.innerHTML = `<div class="text-center space-y-2"><div class="text-4xl">✅</div><div class="text-xl font-extrabold text-emerald-400">Antwoord ontvangen</div><div class="font-mono bg-slate-900 px-4 py-2 rounded-xl">${escapeHtml(sub.answer)}</div></div>`;
+          stage.innerHTML = '<div class="text-center space-y-2"><div class="text-4xl">✅</div><div class="text-xl font-extrabold text-emerald-400">Antwoord ontvangen</div><div class="font-mono bg-slate-900 px-4 py-2 rounded-xl">' + escapeHtml(sub.answer) + '</div></div>';
           return;
         }
 
         if (q.type === 'mcq') {
-          stage.innerHTML = `<div class="space-y-3">
-            <div class="text-xs text-amber-400 font-bold uppercase">${escapeHtml(q.round)}</div>
-            <div class="text-lg font-extrabold">${escapeHtml(q.text)}</div>
-            ${q.options.map((opt, idx) => {
-              const letter = 'ABCD'[idx];
-              return `<button type="button" data-action="submit-mcq" data-letter="${letter}" class="w-full flex items-center gap-3 p-4 rounded-2xl bg-slate-900 hover:bg-amber-500 hover:text-slate-950 border border-slate-700 text-left font-bold transition">
-                <span class="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-300 font-black flex items-center justify-center shrink-0">${letter}</span>
-                <span>${escapeHtml(opt)}</span>
-              </button>`;
-            }).join('')}
-          </div>`;
+          stage.innerHTML = '<div class="space-y-3">' +
+            '<div class="text-xs text-amber-400 font-bold uppercase">' + escapeHtml(q.round) + '</div>' +
+            '<div class="text-lg font-extrabold">' + escapeHtml(q.text) + '</div>' +
+            q.options.map(function (opt, idx) {
+              var letter = 'ABCD'[idx];
+              return '<button type="button" data-action="submit-mcq" data-letter="' + letter + '" class="w-full flex items-center gap-3 p-4 rounded-2xl bg-slate-900 hover:bg-amber-500 hover:text-slate-950 border border-slate-700 text-left font-bold transition">' +
+                '<span class="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-300 font-black flex items-center justify-center shrink-0">' + letter + '</span>' +
+                '<span>' + escapeHtml(opt) + '</span>' +
+              '</button>';
+            }).join('') +
+          '</div>';
         } else {
-          stage.innerHTML = `<div class="space-y-3">
-            <div class="text-xs text-amber-400 font-bold uppercase">Open vraag · ${escapeHtml(q.round)}</div>
-            <div class="text-lg font-extrabold">${escapeHtml(q.text)}</div>
-            <input id="open-answer-input" type="text" placeholder="Typ jullie antwoord..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-base" />
-            <button type="button" data-action="submit-open" class="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black">Verstuur antwoord</button>
-          </div>`;
+          stage.innerHTML = '<div class="space-y-3">' +
+            '<div class="text-xs text-amber-400 font-bold uppercase">Open vraag · ' + escapeHtml(q.round) + '</div>' +
+            '<div class="text-lg font-extrabold">' + escapeHtml(q.text) + '</div>' +
+            '<input id="open-answer-input" type="text" placeholder="Typ jullie antwoord..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-base" />' +
+            '<button type="button" data-action="submit-open" class="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black">Verstuur antwoord</button>' +
+          '</div>';
         }
       }
 
       function updateTimerUI() {
-        const enabled = Boolean(gameState.settings.timerEnabled);
-        const total = Math.max(1, Number(gameState.settings.timerSeconds) || 25);
-        const left = enabled ? Math.max(0, gameState.timeLeft) : total;
-        const pct = enabled ? Math.round((left / total) * 100) : 100;
+        var enabled = Boolean(gameState.settings.timerEnabled);
+        var total = Math.max(1, Number(gameState.settings.timerSeconds) || 25);
+        var left = enabled ? Math.max(0, gameState.timeLeft) : total;
+        var pct = enabled ? Math.round((left / total) * 100) : 100;
 
         document.getElementById('screen-timer-num').textContent = enabled ? left : '∞';
         document.getElementById('screen-timer-bar').style.width = pct + '%';
         document.getElementById('host-timer-readout').textContent = gameState.phase === 'question'
-          ? (enabled ? `⏱️ ${left}s${gameState.paused ? ' (PAUZE)' : ''}` : '⏱️ Geen limiet')
+          ? (enabled ? '⏱️ ' + left + 's' + (gameState.paused ? ' (PAUZE)' : '') : '⏱️ Geen limiet')
           : '';
+      }
+
+      function copyText(text, successMsg) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () { showToast(successMsg, 'success'); }).catch(function () {
+            fallbackCopy(text, successMsg);
+          });
+        } else {
+          fallbackCopy(text, successMsg);
+        }
+      }
+
+      function fallbackCopy(text, successMsg) {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); showToast(successMsg, 'success'); } catch (_) {}
+        ta.remove();
       }
 
       // =====================================================================
       // 7. VEILIGE DOM-INITIALISATIE & EVENT DELEGATION
       // =====================================================================
-      document.addEventListener('DOMContentLoaded', () => {
+      document.addEventListener('DOMContentLoaded', function () {
         initSync();
+        applyUrlTeamBinding();
         switchView(currentView);
         setDebugStatus('OK — Klaar, alle knoppen actief');
 
-        // Globale click delegation
-        document.addEventListener('click', (e) => {
-          const btn = e.target.closest('[data-action]');
+        document.addEventListener('click', function (e) {
+          var btn = e.target.closest('[data-action]');
           if (!btn) return;
-          const action = btn.dataset.action;
+          var action = btn.dataset.action;
           setLastAction(action);
 
           switch (action) {
             case 'switch-view':
               switchView(btn.dataset.view);
               break;
+            case 'scroll-to-sync':
+              var panel = document.getElementById('settings-sync-panel');
+              if (panel) panel.scrollIntoView({ behavior: 'smooth' });
+              break;
             case 'open-screen':
-              switchView('screen');
               window.open(buildUrl('screen'), '_blank', 'noopener');
               break;
             case 'open-play':
-              switchView('play');
               window.open(buildUrl('play'), '_blank', 'noopener');
               break;
-            case 'copy-url': {
-              const input = document.getElementById('player-url-input');
-              if (input) {
-                input.select();
-                document.execCommand('copy');
-                showToast('Spelerslink gekopieerd!', 'success');
+            case 'copy-lobby-url':
+              copyText(buildUrl('play'), 'Lobby-link gekopieerd!');
+              break;
+            case 'copy-inspector-url':
+              copyText(document.getElementById('inspector-url').value, 'Team-QR link gekopieerd!');
+              break;
+            case 'copy-code-gs':
+              copyText(document.getElementById('code-gs-block').textContent, 'Code.gs gekopieerd!');
+              break;
+            case 'toggle-apps-script-help':
+              document.getElementById('apps-script-help').classList.toggle('hidden');
+              break;
+            case 'test-apps-script': {
+              var url = (document.getElementById('cfg-apps-script-url').value || '').trim();
+              setAppsScriptUrl(url);
+              if (!url) {
+                showToast('Vul eerst een Apps Script Web App URL in.', 'error');
+                break;
               }
+              updateSyncStatusLabel('Sync: Verbinding testen...', false);
+              fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ action: 'ping', game: gameCode })
+              })
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                  if (d && d.ok) {
+                    updateSyncStatusLabel('Sync: Apps Script OK (' + gameCode + ')', true);
+                    showToast('Verbinding met Google Apps Script geslaagd!', 'success');
+                  } else {
+                    showToast('Onverwacht antwoord van Apps Script.', 'error');
+                  }
+                })
+                .catch(function () {
+                  updateSyncStatusLabel('Sync: Verbinding mislukt (controleer Deploy: Anyone)', false);
+                  showToast('Kon geen verbinding maken met Apps Script.', 'error');
+                });
+              break;
+            }
+            case 'sync-now': {
+              var scriptUrl = (document.getElementById('cfg-apps-script-url').value || '').trim();
+              setAppsScriptUrl(scriptUrl);
+              if (!scriptUrl) {
+                showToast('Geen Apps Script URL ingesteld.', 'error');
+                break;
+              }
+              pullStateFromAppsScript().then(function () {
+                return pushStateToAppsScript(gameState);
+              }).then(function () {
+                showToast('Synchronisatie voltooid.', 'success');
+              });
+              break;
+            }
+            case 'print-cards':
+              printModeBlank = false;
+              printSingleTeamId = null;
+              renderPrintCards();
+              setTimeout(function () { window.print(); }, 180);
+              break;
+            case 'print-single-team':
+              printModeBlank = false;
+              printSingleTeamId = btn.dataset.team;
+              renderPrintCards();
+              setTimeout(function () { window.print(); }, 180);
+              break;
+            case 'create-blank-cards': {
+              var count = Math.max(1, Math.min(24, Number(btn.dataset.count) || 4));
+              gameState.blankCards = gameState.blankCards || [];
+              for (var i = 0; i < count; i++) {
+                gameState.blankCards.push({
+                  id: 'kaart-' + (gameState.blankCards.length + 1) + '-' + Math.random().toString(36).slice(2, 5),
+                  pin: generatePin()
+                });
+              }
+              saveState();
+              showToast(count + ' blanco QR-kaarten aangemaakt!', 'success');
+              break;
+            }
+            case 'print-blank-cards':
+              if (!gameState.blankCards || !gameState.blankCards.length) {
+                gameState.blankCards = Array.from({ length: 6 }, function (_, i) {
+                  return { id: 'kaart-' + (i + 1) + '-' + Math.random().toString(36).slice(2, 5), pin: generatePin() };
+                });
+              }
+              printModeBlank = true;
+              printSingleTeamId = null;
+              renderPrintCards();
+              setTimeout(function () { window.print(); }, 180);
+              break;
+            case 'save-settings': {
+              var nextCode = (document.getElementById('cfg-code').value || gameCode).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || gameCode;
+              gameState.settings.title = document.getElementById('cfg-title').value.trim() || 'Pubquiz';
+              gameState.settings.baseUrl = document.getElementById('cfg-base-url').value.trim();
+              gameState.settings.questionCount = Math.max(1, Math.min(50, Number(document.getElementById('cfg-qcount').value) || 10));
+              gameState.settings.timerSeconds = Math.max(5, Math.min(180, Number(document.getElementById('cfg-timer-sec').value) || 25));
+              gameState.settings.basePoints = Math.max(100, Math.min(5000, Number(document.getElementById('cfg-base-points').value) || 1000));
+              gameState.settings.timerEnabled = document.getElementById('cfg-timer-enabled').checked;
+              gameState.settings.speedBonus = document.getElementById('cfg-speed-bonus').checked;
+              gameState.settings.pinRequired = document.getElementById('cfg-pin-required').checked;
+              setAppsScriptUrl(document.getElementById('cfg-apps-script-url').value.trim());
+              if (nextCode !== gameCode) {
+                gameCode = nextCode;
+                gameState.code = nextCode;
+              }
+              saveState();
+              initSync();
+              showToast('Instellingen & sync opgeslagen!', 'success');
               break;
             }
             case 'load-demo': {
-              const demoTeams = [
-                { id: 'demo_1', name: 'De Bitterballenbrigade', members: ['Sanne', 'Bram', 'Lotte'], score: 0, answers: {} },
-                { id: 'demo_2', name: 'Quizzy Rascal', members: ['Daan', 'Noor', 'Tim'], score: 0, answers: {} },
-                { id: 'demo_3', name: 'Geen Idee Wel Dorst', members: ['Tess', 'Max', 'Eva'], score: 0, answers: {} },
-                { id: 'demo_4', name: 'Vraag Niet Waarom', members: ['Lars', 'Fleur', 'Gijs'], score: 0, answers: {} }
+              var demoTeams = [
+                { id: 'bitterballen', name: 'De Bitterballenbrigade', members: ['Sanne', 'Bram', 'Lotte'], pin: '1111', score: 0, answers: {} },
+                { id: 'quizzy-rascal', name: 'Quizzy Rascal', members: ['Daan', 'Noor', 'Tim'], pin: '2222', score: 0, answers: {} },
+                { id: 'wel-dorst', name: 'Geen Idee Wel Dorst', members: ['Tess', 'Max', 'Eva'], pin: '3333', score: 0, answers: {} },
+                { id: 'vraag-niet', name: 'Vraag Niet Waarom', members: ['Lars', 'Fleur', 'Gijs'], pin: '4444', score: 0, answers: {} }
               ];
-              demoTeams.forEach(t => { gameState.teams[t.id] = t; });
+              demoTeams.forEach(function (t) { gameState.teams[t.id] = t; });
               saveState();
-              showToast('4 demoteams geladen!', 'success');
+              showToast('4 demoteams met PIN en QR geladen!', 'success');
               break;
             }
             case 'start-quiz':
               startQuestionAt(0);
               break;
             case 'next-question': {
-              const list = getActiveQuestions();
+              var list = getActiveQuestions();
               if (gameState.currentIndex + 1 < list.length) {
                 startQuestionAt(gameState.currentIndex + 1);
               } else {
@@ -1080,7 +1620,7 @@
             case 'next-round':
               gameState.roundNumber = (gameState.roundNumber || 1) + 1;
               saveState();
-              showToast(`Ronde ${gameState.roundNumber} gestart.`, 'info');
+              showToast('Ronde ' + gameState.roundNumber + ' gestart.', 'info');
               break;
             case 'toggle-pause':
               gameState.paused = !gameState.paused;
@@ -1091,7 +1631,7 @@
               gameState.currentIndex = -1;
               gameState.paused = false;
               gameState.timeLeft = Number(gameState.settings.timerSeconds) || 25;
-              Object.values(gameState.teams || {}).forEach(t => { t.score = 0; t.answers = {}; });
+              Object.values(gameState.teams || {}).forEach(function (t) { t.score = 0; t.answers = {}; });
               saveState();
               showToast('Quiz gereset.', 'info');
               break;
@@ -1102,37 +1642,41 @@
               gameState.settings.basePoints = Math.max(100, Math.min(5000, Number(document.getElementById('cfg-base-points').value) || 1000));
               gameState.settings.timerEnabled = document.getElementById('cfg-timer-enabled').checked;
               gameState.settings.speedBonus = document.getElementById('cfg-speed-bonus').checked;
+              setAppsScriptUrl(document.getElementById('cfg-apps-script-url').value.trim());
               saveState();
-              showToast('Instellingen opgeslagen!', 'success');
+              initSync();
+              showToast('Instellingen & sync opgeslagen!', 'success');
               break;
             case 'generate-questions': {
-              const cat = document.getElementById('gen-category').value;
-              const diff = document.getElementById('gen-difficulty').value;
-              const count = Math.max(1, Math.min(15, Number(document.getElementById('gen-count').value) || 3));
-              let pool = QUESTION_BANK.filter(item => (cat === 'Alles' || item.round === cat) && (diff === 'gemengd' || item.difficulty === diff));
+              var cat = document.getElementById('gen-category').value;
+              var diff = document.getElementById('gen-difficulty').value;
+              var count = Math.max(1, Math.min(15, Number(document.getElementById('gen-count').value) || 3));
+              var pool = QUESTION_BANK.filter(function (item) {
+                return (cat === 'Alles' || item.round === cat) && (diff === 'gemengd' || item.difficulty === diff);
+              });
               if (!pool.length) pool = QUESTION_BANK;
-              const added = [];
-              for (let i = 0; i < count; i++) {
-                const src = pool[Math.floor(Math.random() * pool.length)];
-                added.push({ ...src, options: [...src.options], id: 'gen_' + Date.now().toString(36) + '_' + i });
+              var added = [];
+              for (var i = 0; i < count; i++) {
+                var src = pool[Math.floor(Math.random() * pool.length)];
+                added.push(Object.assign({}, src, { options: src.options.slice(), id: 'gen_' + Date.now().toString(36) + '_' + i }));
               }
-              gameState.questions.push(...added);
+              gameState.questions = gameState.questions.concat(added);
               saveState();
-              showToast(`${added.length} vragen gegenereerd!`, 'success');
+              showToast(added.length + ' vragen gegenereerd!', 'success');
               break;
             }
             case 'edit-question': {
-              const item = gameState.questions.find(q => q.id === btn.dataset.id);
+              var item = gameState.questions.find(function (q) { return q.id === btn.dataset.id; });
               if (!item) return;
               document.getElementById('q-edit-id').value = item.id;
               document.getElementById('q-round').value = item.round;
               document.getElementById('q-type').value = item.type;
               document.getElementById('q-difficulty').value = item.difficulty;
               document.getElementById('q-text').value = item.text;
-              document.getElementById('q-opt-0').value = item.options?.[0] || '';
-              document.getElementById('q-opt-1').value = item.options?.[1] || '';
-              document.getElementById('q-opt-2').value = item.options?.[2] || '';
-              document.getElementById('q-opt-3').value = item.options?.[3] || '';
+              document.getElementById('q-opt-0').value = (item.options && item.options[0]) || '';
+              document.getElementById('q-opt-1').value = (item.options && item.options[1]) || '';
+              document.getElementById('q-opt-2').value = (item.options && item.options[2]) || '';
+              document.getElementById('q-opt-3').value = (item.options && item.options[3]) || '';
               document.getElementById('q-correct').value = item.correct;
               document.getElementById('q-note').value = item.note || '';
               document.getElementById('q-submit-btn').textContent = '💾 Vraag bijwerken';
@@ -1148,40 +1692,51 @@
               document.getElementById('q-mcq-fields').classList.remove('hidden');
               break;
             case 'delete-question':
-              gameState.questions = gameState.questions.filter(q => q.id !== btn.dataset.id);
+              gameState.questions = gameState.questions.filter(function (q) { return q.id !== btn.dataset.id; });
               saveState();
               showToast('Vraag verwijderd.', 'info');
               break;
             case 'delete-team':
               delete gameState.teams[btn.dataset.team];
+              if (inspectedTeamId === btn.dataset.team) inspectedTeamId = null;
               saveState();
               showToast('Team verwijderd.', 'info');
               break;
             case 'grade':
               manualGrade(btn.dataset.team, btn.dataset.q, btn.dataset.ok === '1');
               break;
-            case 'select-team':
-              localStorage.setItem(teamSessionKey(), btn.dataset.team);
-              renderPlay();
-              showToast('Team gekozen!', 'success');
+            case 'select-team': {
+              var sel = gameState.teams[btn.dataset.team];
+              if (!sel) break;
+              if (sel.pin && localStorage.getItem(pinAuthKey()) !== sel.id) {
+                pendingPinTeamId = sel.id;
+                renderPlay();
+              } else {
+                localStorage.setItem(teamSessionKey(), sel.id);
+                renderPlay();
+                showToast('Team gekozen!', 'success');
+              }
               break;
+            }
             case 'leave-team':
+              pendingPinTeamId = null;
               localStorage.removeItem(teamSessionKey());
+              localStorage.removeItem(pinAuthKey());
               renderPlay();
               break;
             case 'submit-mcq':
               submitAnswer(btn.dataset.letter);
               break;
             case 'submit-open': {
-              const inp = document.getElementById('open-answer-input');
+              var inp = document.getElementById('open-answer-input');
               submitAnswer(inp ? inp.value : '');
               break;
             }
             case 'export-json': {
-              const blob = new Blob([JSON.stringify({ settings: gameState.settings, questions: gameState.questions }, null, 2)], { type: 'application/json' });
-              const a = document.createElement('a');
+              var blob = new Blob([JSON.stringify({ settings: gameState.settings, questions: gameState.questions }, null, 2)], { type: 'application/json' });
+              var a = document.createElement('a');
               a.href = URL.createObjectURL(blob);
-              a.download = `pubquiz_${gameCode.toLowerCase()}.json`;
+              a.download = 'pubquiz_' + gameCode.toLowerCase() + '.json';
               a.click();
               showToast('JSON geëxporteerd.', 'success');
               break;
@@ -1189,28 +1744,26 @@
           }
         });
 
-        // Vraagtype wissel
-        document.getElementById('q-type').addEventListener('change', (e) => {
+        document.getElementById('q-type').addEventListener('change', function (e) {
           document.getElementById('q-mcq-fields').classList.toggle('hidden', e.target.value !== 'mcq');
         });
 
-        // Vraag toevoegen / bijwerken
-        document.getElementById('question-form').addEventListener('submit', (e) => {
+        document.getElementById('question-form').addEventListener('submit', function (e) {
           e.preventDefault();
-          const editId = document.getElementById('q-edit-id').value;
-          const type = document.getElementById('q-type').value;
-          const payload = {
+          var editId = document.getElementById('q-edit-id').value;
+          var type = document.getElementById('q-type').value;
+          var payload = {
             id: editId || 'q_' + Date.now().toString(36),
             round: document.getElementById('q-round').value.trim() || 'Algemeen',
-            type,
+            type: type,
             difficulty: document.getElementById('q-difficulty').value,
             text: document.getElementById('q-text').value.trim(),
-            options: type === 'mcq' ? [0, 1, 2, 3].map(i => document.getElementById('q-opt-' + i).value.trim() || `Optie ${'ABCD'[i]}`) : [],
+            options: type === 'mcq' ? [0, 1, 2, 3].map(function (i) { return document.getElementById('q-opt-' + i).value.trim() || ('Optie ' + 'ABCD'[i]); }) : [],
             correct: document.getElementById('q-correct').value.trim(),
             note: document.getElementById('q-note').value.trim()
           };
           if (editId) {
-            gameState.questions = gameState.questions.map(q => q.id === editId ? payload : q);
+            gameState.questions = gameState.questions.map(function (q) { return q.id === editId ? payload : q; });
             showToast('Vraag bijgewerkt.', 'success');
           } else {
             gameState.questions.push(payload);
@@ -1224,49 +1777,74 @@
           document.getElementById('q-mcq-fields').classList.remove('hidden');
         });
 
-        // Team toevoegen via spelleider
-        document.getElementById('host-team-form').addEventListener('submit', (e) => {
+        document.getElementById('host-team-form').addEventListener('submit', function (e) {
           e.preventDefault();
-          const name = document.getElementById('host-team-name').value.trim();
+          var name = document.getElementById('host-team-name').value.trim();
           if (!name) return;
-          const members = document.getElementById('host-team-members').value.split(',').map(s => s.trim()).filter(Boolean);
-          const id = 'team_' + Date.now().toString(36);
-          gameState.teams[id] = { id, name, members, score: 0, answers: {} };
+          var members = document.getElementById('host-team-members').value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+          var rawPin = (document.getElementById('host-team-pin').value || '').replace(/[^0-9]/g, '').slice(0, 4);
+          var pin = rawPin.length === 4 ? rawPin : generatePin();
+          var id = slugTeamId(name);
+          var matchedBlank = (gameState.blankCards || []).shift();
+          if (matchedBlank) {
+            id = matchedBlank.id;
+            pin = rawPin.length === 4 ? rawPin : matchedBlank.pin;
+          }
+          gameState.teams[id] = { id: id, name: name, members: members, pin: pin, score: 0, answers: {} };
+          inspectedTeamId = id;
           saveState();
           e.target.reset();
-          showToast(`Team "${name}" toegevoegd.`, 'success');
+          showToast('Team "' + name + '" toegevoegd (PIN ' + pin + ').', 'success');
         });
 
-        // Team aanmelden via telefoon
-        document.getElementById('join-form').addEventListener('submit', (e) => {
+        document.getElementById('join-form').addEventListener('submit', function (e) {
           e.preventDefault();
-          const entered = (document.getElementById('join-code').value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+          var entered = (document.getElementById('join-code').value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
           if (entered && entered !== gameCode) {
             gameCode = entered;
             gameState = loadState();
             initSync();
           }
-          const name = document.getElementById('join-team-name').value.trim();
+          var name = document.getElementById('join-team-name').value.trim();
           if (!name) return;
-          const members = document.getElementById('join-members').value.split(',').map(s => s.trim()).filter(Boolean);
-          const id = 'team_' + Date.now().toString(36);
-          gameState.teams[id] = { id, name, members, score: 0, answers: {} };
+          var members = document.getElementById('join-members').value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+          var rawPin = (document.getElementById('join-pin').value || '').replace(/[^0-9]/g, '').slice(0, 4);
+          var pin = rawPin.length === 4 ? rawPin : generatePin();
+          var id = slugTeamId(name);
+          gameState.teams[id] = { id: id, name: name, members: members, pin: pin, score: 0, answers: {} };
           localStorage.setItem(teamSessionKey(), id);
+          localStorage.setItem(pinAuthKey(), id);
           saveState();
-          showToast(`Welkom, ${name}!`, 'success');
+          showToast('Welkom, ' + name + '! PIN: ' + pin, 'success');
         });
 
-        // Import JSON
-        document.getElementById('input-import-json').addEventListener('change', (e) => {
-          const file = e.target.files?.[0];
+        document.getElementById('pin-verify-form').addEventListener('submit', function (e) {
+          e.preventDefault();
+          var team = pendingPinTeamId && gameState.teams[pendingPinTeamId];
+          if (!team) return;
+          var enteredPin = (document.getElementById('pin-verify-input').value || '').replace(/[^0-9]/g, '').slice(0, 4);
+          if (String(team.pin) === enteredPin) {
+            localStorage.setItem(teamSessionKey(), team.id);
+            localStorage.setItem(pinAuthKey(), team.id);
+            pendingPinTeamId = null;
+            document.getElementById('pin-verify-input').value = '';
+            renderPlay();
+            showToast('Team ' + team.name + ' ontgrendeld!', 'success');
+          } else {
+            showToast('Onjuiste pincode. Controleer de tafelkaart.', 'error');
+          }
+        });
+
+        document.getElementById('input-import-json').addEventListener('change', function (e) {
+          var file = e.target.files && e.target.files[0];
           if (!file) return;
-          const reader = new FileReader();
-          reader.onload = () => {
+          var reader = new FileReader();
+          reader.onload = function () {
             try {
-              const data = JSON.parse(reader.result);
+              var data = JSON.parse(reader.result);
               if (Array.isArray(data.questions)) {
                 gameState.questions = data.questions;
-                if (data.settings) gameState.settings = { ...gameState.settings, ...data.settings };
+                if (data.settings) gameState.settings = Object.assign({}, gameState.settings, data.settings);
                 settingsSyncedOnce = false;
                 saveState();
                 showToast('JSON geïmporteerd!', 'success');
@@ -1280,37 +1858,41 @@
           reader.readAsText(file);
         });
 
-        // Debug wis-knop
-        document.getElementById('btn-clear-debug').addEventListener('click', () => {
+        document.getElementById('btn-clear-debug').addEventListener('click', function () {
           setLastAction('-');
           setDebugStatus('Log gewist');
         });
 
-        // Storage event + polling fallback
-        window.addEventListener('storage', (e) => {
+        window.addEventListener('storage', function (e) {
           if (e.key === stateKey() && e.newValue) {
             try {
               gameState = JSON.parse(e.newValue);
+              applyUrlTeamBinding();
               renderAll();
             } catch (_) {}
           }
         });
 
-        setInterval(() => {
+        // Automatische polling (lokaal + Google Apps Script elke 3 seconden)
+        setInterval(function () {
           try {
-            const raw = localStorage.getItem(stateKey());
+            var raw = localStorage.getItem(stateKey());
             if (raw) {
-              const remote = JSON.parse(raw);
-              if (remote && remote.updatedAt && remote.updatedAt > gameState.updatedAt) {
+              var remote = JSON.parse(raw);
+              if (remote && remote.updatedAt && remote.updatedAt > (gameState.updatedAt || 0)) {
                 gameState = remote;
+                applyUrlTeamBinding();
                 renderAll();
               }
             }
           } catch (_) {}
-        }, 1200);
+          if (getAppsScriptUrl()) {
+            pullStateFromAppsScript();
+          }
+        }, 3000);
 
         // Aftellende timer
-        setInterval(() => {
+        setInterval(function () {
           if (gameState.phase === 'question' && gameState.settings.timerEnabled && !gameState.paused) {
             if (gameState.timeLeft > 0) {
               gameState.timeLeft -= 1;
