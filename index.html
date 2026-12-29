@@ -206,7 +206,7 @@
           </form>
 
           <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-900/50 border border-slate-800 rounded-xl px-3 py-2 text-xs">
-            <span class="text-slate-300">Blanco/vooraf-gegenereerde QR-kaarten voor uitgifte aan captains:</span>
+            <span id="blank-cards-counter" class="text-slate-300">Blanco/vooraf-gegenereerde QR-kaarten (0 op voorraad):</span>
             <div class="flex items-center gap-2">
               <button type="button" data-action="create-blank-cards" data-count="4" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 font-semibold border border-slate-700">+ 4 blanco kaarten</button>
               <button type="button" data-action="print-blank-cards" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-bold border border-amber-500/40">🖨️ Print blanco</button>
@@ -246,6 +246,21 @@
       </div>
 
       <!-- Toernooi-instellingen & Google Apps Script Sync -->
+      <div id="settings-sync-panel" class="glass rounded-2xl p-5 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div>
+            <h2 class="text-lg font-extrabold">⚙️ Toernooi-instellingen & Backup</h2>
+            <p class="text-xs text-slate-400">Pas toernooicode, basis-URL, timer, punten en JSON-import/export aan.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" data-action="export-json" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold border border-slate-700">⬇️ Export JSON</button>
+            <label class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold border border-slate-700 cursor-pointer">
+              ⬆️ Import JSON
+              <input id="input-import-json" type="file" accept="application/json" class="hidden" />
+            </label>
+          </div>
+        </div>
+
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
           <div class="lg:col-span-2">
             <label class="block text-xs font-semibold text-slate-400 mb-1">Toernooinaam</label>
@@ -269,7 +284,7 @@
           </div>
           <div class="sm:col-span-2 lg:col-span-6">
             <label class="block text-xs font-semibold text-slate-400 mb-1">Basis-URL voor QR-codes (bijv. GitHub Pages)</label>
-            <input id="cfg-base-url" type="url" placeholder="https://robertkleinwassink.github.io/pubquiz/pubquiz.html" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono" />
+            <input id="cfg-base-url" type="url" placeholder="https://robertkleinwassink.github.io/pubquiz/" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono" />
           </div>
         </div>
 
@@ -585,6 +600,74 @@ function doPost(e) {
   <script>
     (function () {
       'use strict';
+
+      // =====================================================================
+      // 1. DEBUG-HELPERS, TOASTS & GLOBAAL FOUTVANGNET (VÓÓR ALLES)
+      // =====================================================================
+      function setDebugStatus(text, isError) {
+        var el = document.getElementById('debug-status');
+        var dot = document.getElementById('debug-dot');
+        if (el) {
+          el.textContent = 'Status: ' + String(text || '');
+          el.className = 'truncate ' + (isError ? 'text-rose-300' : 'text-emerald-300');
+        }
+        if (dot) {
+          dot.className = 'w-2 h-2 rounded-full shrink-0 ' + (isError ? 'bg-rose-400' : 'bg-emerald-400');
+        }
+      }
+
+      function setLastAction(action) {
+        var el = document.getElementById('debug-last-action');
+        if (el) el.textContent = 'Actie: ' + String(action || '-');
+      }
+
+      function showToast(message, type) {
+        var container = document.getElementById('toast-container');
+        if (!container) return;
+        var toast = document.createElement('div');
+        var tone = type === 'error'
+          ? 'bg-rose-950/95 border-rose-500/60 text-rose-100'
+          : type === 'success'
+            ? 'bg-emerald-950/95 border-emerald-500/60 text-emerald-100'
+            : 'bg-slate-900/95 border-amber-500/60 text-amber-100';
+        toast.className = 'border rounded-xl px-4 py-3 text-xs font-semibold shadow-2xl ' + tone;
+        toast.textContent = String(message || '');
+        container.appendChild(toast);
+        setTimeout(function () {
+          toast.style.opacity = '0';
+          toast.style.transition = 'opacity 250ms ease';
+          setTimeout(function () { toast.remove(); }, 260);
+        }, 2800);
+      }
+
+      window.addEventListener('error', function (ev) {
+        var msg = (ev && ev.message) ? ev.message : 'Onbekende JS-fout';
+        setDebugStatus('JS-fout: ' + msg, true);
+        showToast(msg, 'error');
+      });
+
+      window.addEventListener('unhandledrejection', function (ev) {
+        var reason = ev && ev.reason ? (ev.reason.message || String(ev.reason)) : 'Promise afgebroken';
+        setDebugStatus('Async-fout: ' + reason, true);
+      });
+
+      // =====================================================================
+      // 2. NEDERLANDSE VRAGENBANK (MINIMAAL 12 VRAGEN)
+      // =====================================================================
+      var QUESTION_BANK = [
+        { id: 'q1', round: 'Nederland', type: 'mcq', difficulty: 'makkelijk', text: 'Wat is de hoofdstad van Gelderland?', options: ['Nijmegen', 'Arnhem', 'Apeldoorn', 'Zutphen'], correct: 'B', note: 'Arnhem is de provinciehoofdstad van Gelderland.' },
+        { id: 'q2', round: 'Geografie', type: 'mcq', difficulty: 'makkelijk', text: 'Welk land heeft de langste aaneengesloten landgrens met één ander land?', options: ['Rusland', 'Canada', 'Brazilië', 'China'], correct: 'B', note: 'De grens tussen Canada en de VS is ca. 8.891 km.' },
+        { id: 'q3', round: 'Muziek', type: 'mcq', difficulty: 'gemiddeld', text: 'Welke band bracht in 1979 het album The Wall uit?', options: ['Led Zeppelin', 'Queen', 'Pink Floyd', 'Genesis'], correct: 'C', note: 'The Wall bevat onder andere Another Brick in the Wall.' },
+        { id: 'q4', round: 'Wetenschap', type: 'open', difficulty: 'gemiddeld', text: 'Welk chemisch element heeft het symbool W op het periodiek systeem?', options: [], correct: 'Wolfraam', note: 'In het Engels heet het tungsten.' },
+        { id: 'q5', round: 'Sport', type: 'mcq', difficulty: 'makkelijk', text: 'Wat is de standaarddiameter van een moderne tafeltennisbal?', options: ['38 mm', '40 mm', '42 mm', '44 mm'], correct: 'B', note: 'Sinds 2000 is de standaard 40 mm.' },
+        { id: 'q6', round: 'Geschiedenis', type: 'mcq', difficulty: 'makkelijk', text: 'In welk jaar viel de Berlijnse Muur?', options: ['1987', '1989', '1991', '1993'], correct: 'B', note: 'De val vond plaats op 9 november 1989.' },
+        { id: 'q7', round: 'Nederland', type: 'open', difficulty: 'gemiddeld', text: 'Hoe heet het Rotterdamse stadion van Feyenoord in de volksmond?', options: [], correct: 'De Kuip', note: 'Officieel Stadion Feijenoord.' },
+        { id: 'q8', round: 'Wetenschap', type: 'mcq', difficulty: 'gemiddeld', text: 'Welk natuurkundig verschijnsel zorgt dat een rietje in water geknikt lijkt?', options: ['Diffractie', 'Breking', 'Polarisatie', 'Interferentie'], correct: 'B', note: 'Lichtstralen veranderen van snelheid en richting (refractie).' },
+        { id: 'q9', round: 'Geografie', type: 'mcq', difficulty: 'moeilijk', text: 'Welke planeet in ons zonnestelsel heeft de kortste rotatieperiode (dag)?', options: ['Mars', 'Venus', 'Jupiter', 'Mercurius'], correct: 'C', note: 'Jupiter draait in minder dan 10 uur om zijn as.' },
+        { id: 'q10', round: 'Muziek', type: 'open', difficulty: 'gemiddeld', text: 'Welke Nederlandse zangeres won in 2019 het Eurovisiesongfestival met Arcade?', options: [], correct: 'Duncan Laurence', note: 'Het songfestival vond in 2021 in Rotterdam plaats.' },
+        { id: 'q11', round: 'Geschiedenis', type: 'mcq', difficulty: 'moeilijk', text: 'In welk jaar werd de Verenigde Oostindische Compagnie (VOC) opgericht?', options: ['1588', '1602', '1648', '1672'], correct: 'B', note: 'De VOC werd op 20 maart 1602 opgericht.' },
+        { id: 'q12', round: 'Sport', type: 'mcq', difficulty: 'gemiddeld', text: 'Hoeveel spelers staan er tegelijk op het veld bij een standaard hockeywedstrijd per team?', options: ['9', '10', '11', '12'], correct: 'C', note: 'Tien veldspelers plus één keeper.' }
+      ];
 
       // =====================================================================
       // 3. ECHTE SCANBARE QR-CODE RENDERER (QRCODE CDN + SVG MATRIX FALLBACK)
@@ -1094,6 +1177,12 @@ function doPost(e) {
           }
         }
 
+        var blankCount = Array.isArray(gameState.blankCards) ? gameState.blankCards.length : 0;
+        var blankCounterEl = document.getElementById('blank-cards-counter');
+        if (blankCounterEl) {
+          blankCounterEl.textContent = 'Blanco/vooraf-gegenereerde QR-kaarten (' + blankCount + ' op voorraad):';
+        }
+
         var list = getActiveQuestions();
         var q = getCurrentQuestion();
         var teams = getSortedTeams();
@@ -1481,6 +1570,25 @@ function doPost(e) {
             case 'copy-lobby-url':
               copyText(buildUrl('play'), 'Lobby-link gekopieerd!');
               break;
+            case 'inspect-team-qr':
+              inspectedTeamId = btn.dataset.team;
+              renderTeamInspector();
+              var insp = document.getElementById('team-qr-inspector');
+              if (insp) insp.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+              break;
+            case 'close-inspector':
+              inspectedTeamId = null;
+              renderTeamInspector();
+              break;
+            case 'rotate-team-pin': {
+              var team = inspectedTeamId && gameState.teams[inspectedTeamId];
+              if (!team) break;
+              team.pin = generatePin();
+              localStorage.removeItem(pinAuthKey());
+              saveState();
+              showToast('Nieuwe PIN voor ' + team.name + ': ' + team.pin, 'success');
+              break;
+            }
             case 'copy-inspector-url':
               copyText(document.getElementById('inspector-url').value, 'Team-QR link gekopieerd!');
               break;
@@ -1635,18 +1743,6 @@ function doPost(e) {
               saveState();
               showToast('Quiz gereset.', 'info');
               break;
-            case 'save-settings':
-              gameState.settings.title = document.getElementById('cfg-title').value.trim() || 'Pubquiz';
-              gameState.settings.questionCount = Math.max(1, Math.min(50, Number(document.getElementById('cfg-qcount').value) || 10));
-              gameState.settings.timerSeconds = Math.max(5, Math.min(180, Number(document.getElementById('cfg-timer-sec').value) || 25));
-              gameState.settings.basePoints = Math.max(100, Math.min(5000, Number(document.getElementById('cfg-base-points').value) || 1000));
-              gameState.settings.timerEnabled = document.getElementById('cfg-timer-enabled').checked;
-              gameState.settings.speedBonus = document.getElementById('cfg-speed-bonus').checked;
-              setAppsScriptUrl(document.getElementById('cfg-apps-script-url').value.trim());
-              saveState();
-              initSync();
-              showToast('Instellingen & sync opgeslagen!', 'success');
-              break;
             case 'generate-questions': {
               var cat = document.getElementById('gen-category').value;
               var diff = document.getElementById('gen-difficulty').value;
@@ -1708,11 +1804,12 @@ function doPost(e) {
             case 'select-team': {
               var sel = gameState.teams[btn.dataset.team];
               if (!sel) break;
-              if (sel.pin && localStorage.getItem(pinAuthKey()) !== sel.id) {
+              if (gameState.settings.pinRequired !== false && sel.pin && localStorage.getItem(pinAuthKey()) !== sel.id) {
                 pendingPinTeamId = sel.id;
                 renderPlay();
               } else {
                 localStorage.setItem(teamSessionKey(), sel.id);
+                localStorage.setItem(pinAuthKey(), sel.id);
                 renderPlay();
                 showToast('Team gekozen!', 'success');
               }
