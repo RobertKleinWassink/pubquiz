@@ -20,12 +20,21 @@
   </style>
 </head>
 <body class="min-h-screen">
-  <!-- Printbaar A4-kaartblad (2x4 kaarten per A4) -->
+  <!-- Statusbalk -->
+  <div id="status-bar" class="no-print bg-slate-950 border-b border-slate-800 px-4 py-2 text-xs font-mono flex flex-wrap items-center justify-between gap-2">
+    <span id="status-text" class="text-emerald-300">Status: Klaar</span>
+    <span id="status-detail" class="text-slate-400">Apps Script: niet getest</span>
+  </div>
+
+  <!-- Printbaar A4-kaartblad (2 kolommen) -->
   <section id="print-sheet" class="print-only">
     <h1 id="print-title" class="text-xl font-black mb-1">Pubquiz Teamkaarten</h1>
     <p id="print-sub" class="text-xs text-slate-600 mb-4"></p>
     <div id="print-grid" class="grid grid-cols-2 gap-3"></div>
   </section>
+
+  <!-- Toast -->
+  <div id="toast" class="no-print fixed bottom-4 right-4 z-50 hidden px-4 py-2.5 rounded-xl text-sm font-bold shadow-xl"></div>
 
   <div class="no-print max-w-6xl mx-auto px-4 py-5 space-y-5">
     <header class="card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
@@ -74,7 +83,10 @@
             <input id="cfg-base-url" type="url" placeholder="https://robertkleinwassink.github.io/pubquiz/" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono" />
             <input id="cfg-code" type="text" maxlength="10" placeholder="QUIZ26" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono uppercase" />
             <input id="cfg-script-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono" />
-            <button type="button" id="btn-save-cfg" class="w-full py-2 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs">Opslaan &amp; syncen</button>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" id="btn-test-script" class="py-2 rounded-xl bg-sky-500 text-slate-950 font-extrabold text-xs">Verbinding testen</button>
+              <button type="button" id="btn-save-cfg" class="py-2 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-xs">Opslaan &amp; syncen</button>
+            </div>
           </div>
         </div>
 
@@ -154,6 +166,24 @@
 
       var state = loadState();
 
+      function showToast(msg, type) {
+        var el = document.getElementById('toast');
+        if (!el) return;
+        el.textContent = msg;
+        el.className = 'no-print fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-xl text-sm font-bold shadow-xl ' +
+          (type === 'error' ? 'bg-rose-600 text-white' : 'bg-emerald-500 text-slate-950');
+        el.classList.remove('hidden');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(function () { el.classList.add('hidden'); }, 3500);
+      }
+
+      function setStatus(main, detail) {
+        var s = document.getElementById('status-text');
+        var d = document.getElementById('status-detail');
+        if (s) s.textContent = 'Status: ' + main;
+        if (d && detail) d.textContent = detail;
+      }
+
       function defaultState() {
         return {
           code: gameCode,
@@ -191,7 +221,14 @@
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify({ action: 'pushState', game: gameCode, state: state })
-          }).catch(function () {});
+          })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+              if (d && d.ok) setStatus('Gesynchroniseerd', 'Apps Script OK (' + new Date().toLocaleTimeString('nl-NL') + ')');
+            })
+            .catch(function () {
+              setStatus('Lokale fallback', 'Apps Script push mislukt');
+            });
         }
         render();
       }
@@ -381,6 +418,7 @@
         selectedTeamId = id;
         e.target.reset();
         saveState();
+        showToast('Team "' + name + '" aangemaakt (PIN ' + pin + ').', 'success');
       });
 
       document.getElementById('btn-unlock').addEventListener('click', function () {
@@ -390,8 +428,42 @@
           unlockedTeamId = team.id;
           render();
         } else {
-          alert('Onjuiste PIN of onbekend team.');
+          showToast('Onjuiste PIN of onbekend team.', 'error');
         }
+      });
+
+      document.getElementById('btn-test-script').addEventListener('click', function () {
+        var url = (document.getElementById('cfg-script-url').value || '').trim();
+        if (!url) {
+          showToast('Vul eerst een Apps Script URL in.', 'error');
+          return;
+        }
+        try { localStorage.setItem(scriptKey, url); } catch (_) {}
+        setStatus('Verbinding testen...', url);
+        var ctrl = new AbortController();
+        var timer = setTimeout(function () { ctrl.abort(); }, 8000);
+        var sep = url.indexOf('?') >= 0 ? '&' : '?';
+
+        fetch(url + sep + 'game=' + encodeURIComponent(gameCode) + '&t=' + Date.now(), { signal: ctrl.signal })
+          .then(function (r) { return r.text(); })
+          .then(function (txt) {
+            clearTimeout(timer);
+            var d = null;
+            try { d = JSON.parse(txt); } catch (_) {}
+            if (d && d.ok) {
+              setStatus('Apps Script OK', 'Code ' + gameCode + ' bereikbaar');
+              showToast('Verbinding met Google Apps Script geslaagd!', 'success');
+            } else {
+              setStatus('Onverwacht antwoord', 'Controleer Web App rechten');
+              showToast('Geen geldige JSON ontvangen van Apps Script.', 'error');
+            }
+          })
+          .catch(function (err) {
+            clearTimeout(timer);
+            var reason = (err && err.name === 'AbortError') ? 'Time-out (8s)' : 'Netwerk/CORS-fout';
+            setStatus('Test mislukt', reason);
+            showToast('Test mislukt: ' + reason, 'error');
+          });
       });
 
       document.getElementById('btn-save-cfg').addEventListener('click', function () {
@@ -401,6 +473,7 @@
         gameCode = nextCode;
         state.code = nextCode;
         saveState();
+        showToast('Instellingen opgeslagen & gesynchroniseerd!', 'success');
       });
 
       document.getElementById('btn-demo').addEventListener('click', function () {
@@ -409,6 +482,7 @@
         });
         selectedTeamId = 'droppies';
         saveState();
+        showToast('Demoteams geladen.', 'success');
       });
 
       document.getElementById('btn-start').addEventListener('click', function () { state.qIndex = 0; state.phase = 'question'; saveState(); });
@@ -434,7 +508,9 @@
       document.getElementById('btn-print-one').addEventListener('click', function () { printOnlyTeamId = selectedTeamId; render(); setTimeout(function () { window.print(); }, 150); });
       document.getElementById('btn-copy-one').addEventListener('click', function () {
         var val = document.getElementById('qr-preview-url').value;
-        if (navigator.clipboard) navigator.clipboard.writeText(val);
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(val).then(function () { showToast('Link gekopieerd!', 'success'); });
+        }
       });
 
       if (channel) {
@@ -446,7 +522,8 @@
       setInterval(function () {
         var sUrl = getScriptUrl();
         if (!sUrl) return;
-        fetch(sUrl + (sUrl.indexOf('?') >= 0 ? '&' : '?') + 'game=' + encodeURIComponent(gameCode) + '&t=' + Date.now())
+        var sep = sUrl.indexOf('?') >= 0 ? '&' : '?';
+        fetch(sUrl + sep + 'game=' + encodeURIComponent(gameCode) + '&t=' + Date.now())
           .then(function (r) { return r.json(); })
           .then(function (d) {
             if (d && d.ok && d.state && (d.state.updatedAt || 0) > (state.updatedAt || 0)) {
