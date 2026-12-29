@@ -1051,18 +1051,45 @@
         showToast('Demoteams geladen.', 'success');
       });
 
+      function gradeQuestions(qList) {
+        state.revealedQuestions = state.revealedQuestions || {};
+        var count = 0;
+        (qList || []).forEach(function (item) {
+          if (item && item.id && !state.revealedQuestions[item.id]) {
+            state.revealedQuestions[item.id] = true;
+            count += 1;
+          }
+        });
+        recalculateScores(state);
+        return count;
+      }
+
       document.getElementById('btn-start').addEventListener('click', function () { state.qIndex = 0; state.phase = 'question'; saveState(); });
       document.getElementById('btn-next').addEventListener('click', function () {
         var questions = getActiveQuestions(state);
-        if (state.qIndex + 1 < questions.length) { state.qIndex += 1; state.phase = 'question'; } else { state.phase = 'lobby'; state.qIndex = -1; }
-        saveState();
+        var currentQ = (state.qIndex >= 0 && state.qIndex < questions.length) ? questions[state.qIndex] : null;
+        if (currentQ) {
+          gradeQuestions([currentQ]);
+        }
+        if (state.qIndex + 1 < questions.length) {
+          state.qIndex += 1;
+          state.phase = 'question';
+          saveState();
+          showToast('Vorige vraag verwerkt en scores bijgewerkt.', 'success');
+        } else {
+          // Einde ronde: reken alle overige vragen in de ronde automatisch mee
+          gradeQuestions(questions);
+          state.phase = 'lobby';
+          state.qIndex = -1;
+          saveState();
+          showToast('Einde ronde: alle scores automatisch berekend!', 'success');
+        }
       });
       document.getElementById('btn-reveal').addEventListener('click', function () {
         var questions = getActiveQuestions(state);
         var q = (state.qIndex >= 0 && state.qIndex < questions.length) ? questions[state.qIndex] : null;
         if (!q) return;
-        state.revealedQuestions = state.revealedQuestions || {};
-        state.revealedQuestions[q.id] = true;
+        gradeQuestions([q]);
         state.phase = 'revealed';
         saveState();
         showToast('Antwoord ' + q.correct + ' onthuld en scores herberekend.', 'success');
