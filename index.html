@@ -42,13 +42,15 @@
         <div class="flex items-center gap-2">
           <span class="font-black text-lg">Pubquiz Studio</span>
           <span id="badge-code" class="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-amber-400">QUIZ26</span>
+          <span id="badge-title" class="text-xs text-slate-400 hidden sm:inline">· Pubquiz</span>
         </div>
         <div id="sync-label" class="text-xs text-amber-300">Sync: Lokaal (stel Apps Script URL in voor losse telefoons)</div>
       </div>
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
         <button type="button" data-view="host" class="nav-btn px-3 py-2 rounded-xl text-sm font-bold bg-amber-500 text-slate-950">Spelleider</button>
         <button type="button" data-view="screen" class="nav-btn px-3 py-2 rounded-xl text-sm font-bold bg-slate-800 text-slate-200">Groot Scherm</button>
         <button type="button" data-view="play" class="nav-btn px-3 py-2 rounded-xl text-sm font-bold bg-slate-800 text-slate-200">Teamtelefoon</button>
+        <button type="button" data-view="settings" class="nav-btn px-3 py-2 rounded-xl text-sm font-bold bg-slate-800 text-slate-200">Instellingen</button>
       </div>
     </header>
 
@@ -58,6 +60,7 @@
         <div>
           <div id="host-status" class="text-xs uppercase font-bold text-amber-400">LOBBY · Vraag 0/0</div>
           <div id="host-question" class="text-lg font-extrabold mt-0.5">Nog geen actieve vraag</div>
+          <div id="host-meta" class="text-xs text-slate-400 mt-0.5">Categorie: Gemengd · Moeilijkheid: Gemiddeld · Punten: 100</div>
         </div>
         <div class="flex flex-wrap gap-2">
           <button type="button" id="btn-demo" class="px-3 py-2 rounded-xl bg-indigo-600 text-sm font-bold">Demo laden</button>
@@ -79,13 +82,14 @@
           </form>
 
           <div class="pt-3 border-t border-slate-800 space-y-2">
-            <div class="text-xs font-bold text-slate-300">Instellingen &amp; Apps Script</div>
-            <input id="cfg-base-url" type="url" placeholder="https://robertkleinwassink.github.io/pubquiz/" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono" />
-            <input id="cfg-code" type="text" maxlength="10" placeholder="QUIZ26" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono uppercase" />
+            <div class="flex items-center justify-between">
+              <div class="text-xs font-bold text-slate-300">Snelkoppeling Sync</div>
+              <button type="button" data-view="settings" class="nav-btn text-xs text-amber-400 underline">Alle instellingen</button>
+            </div>
             <input id="cfg-script-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono" />
             <div class="grid grid-cols-2 gap-2">
               <button type="button" id="btn-test-script" class="py-2 rounded-xl bg-sky-500 text-slate-950 font-extrabold text-xs">Verbinding testen</button>
-              <button type="button" id="btn-save-cfg" class="py-2 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-xs">Opslaan &amp; syncen</button>
+              <button type="button" id="btn-quick-sync" class="py-2 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-xs">Nu synchroniseren</button>
             </div>
           </div>
         </div>
@@ -140,22 +144,118 @@
         <div id="play-feedback" class="text-sm text-emerald-300 font-semibold"></div>
       </div>
     </section>
+
+    <!-- INSTELLINGEN MENU -->
+    <section id="view-settings" class="hidden space-y-5">
+      <div class="card rounded-2xl p-5 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 class="text-xl font-black">Toernooi-instellingen &amp; Quizopties</h1>
+            <p class="text-xs text-slate-400">Categorieën, aantal vragen, moeilijkheidsgraad, timer, puntentelling en backup.</p>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" id="btn-export-json" class="px-3 py-2 rounded-xl bg-slate-800 text-xs font-bold">Export JSON</button>
+            <label class="px-3 py-2 rounded-xl bg-slate-800 text-xs font-bold cursor-pointer">
+              Import JSON
+              <input type="file" id="input-import-json" accept="application/json" class="hidden" />
+            </label>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Toernooinaam</label>
+            <input id="cfg-title" type="text" placeholder="Pubquiz Studio" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Quizcode</label>
+            <input id="cfg-code" type="text" maxlength="10" placeholder="QUIZ26" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono uppercase" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Aantal vragen (actieve set)</label>
+            <input id="cfg-question-count" type="number" min="1" max="50" value="5" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Moeilijkheidsgraad</label>
+            <select id="cfg-difficulty" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm">
+              <option value="Makkelijk">Makkelijk</option>
+              <option value="Gemiddeld" selected>Gemiddeld</option>
+              <option value="Moeilijk">Moeilijk</option>
+              <option value="Gemengd">Gemengd</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Tijdslimiet (sec)</label>
+            <input id="cfg-time-limit" type="number" min="5" max="300" value="30" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Punten per vraag</label>
+            <input id="cfg-points" type="number" min="10" max="1000" step="10" value="100" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-300 mb-2">Categorieën / Rondes</label>
+          <div id="cfg-categories" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-800">
+          <label class="flex items-center gap-2 text-sm">
+            <input id="cfg-timer-active" type="checkbox" class="rounded" />
+            <span>Timer actief</span>
+          </label>
+          <label class="flex items-center gap-2 text-sm">
+            <input id="cfg-speed-bonus" type="checkbox" class="rounded" />
+            <span>Bonus voor snelheid</span>
+          </label>
+          <label class="flex items-center gap-2 text-sm">
+            <input id="cfg-pin-required" type="checkbox" checked class="rounded" />
+            <span>PIN verplicht op telefoon</span>
+          </label>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t border-slate-800">
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Basis-URL voor QR-codes (GitHub Pages)</label>
+            <input id="cfg-base-url" type="url" placeholder="https://robertkleinwassink.github.io/pubquiz/" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Google Apps Script Web App URL</label>
+            <input id="cfg-script-url-settings" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
+          <button type="button" id="btn-reset-quiz" class="px-4 py-2.5 rounded-xl bg-rose-700 text-white font-bold text-sm">Scores &amp; antwoorden resetten</button>
+          <div class="flex gap-2">
+            <button type="button" id="btn-test-script-settings" class="px-4 py-2.5 rounded-xl bg-sky-500 text-slate-950 font-extrabold text-sm">Verbinding testen</button>
+            <button type="button" id="btn-save-settings" class="px-5 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-sm">Instellingen opslaan &amp; syncen</button>
+          </div>
+        </div>
+      </div>
+    </section>
   </div>
 
   <script>
     (function () {
       'use strict';
       var DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwVEEWBt0DNFOa6DYrwRxu6UaiACTmkyRXz2E9rrlRntv9jpDKZGOEnxwp432_nqLp2/exec';
+      var CATEGORIES = ['Algemeen', 'Muziek', 'Sport', 'Geschiedenis', 'Wetenschap', 'Geografie', 'Film & TV'];
+
       var params = new URLSearchParams(window.location.search);
       var gameCode = (params.get('game') || 'QUIZ26').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || 'QUIZ26';
       var urlTeamId = params.get('team') || '';
       var urlPin = (params.get('pin') || '').replace(/[^0-9]/g, '').slice(0, 4);
-      var view = ['host', 'screen', 'play'].indexOf(params.get('view')) >= 0 ? params.get('view') : (urlTeamId ? 'play' : 'host');
+      var view = ['host', 'screen', 'play', 'settings'].indexOf(params.get('view')) >= 0 ? params.get('view') : (urlTeamId ? 'play' : 'host');
 
-      var QUESTIONS = [
-        { id: 'q1', text: 'Wat is de hoofdstad van Gelderland?', options: ['Nijmegen', 'Arnhem', 'Apeldoorn', 'Zutphen'], correct: 'B' },
-        { id: 'q2', text: 'In welk jaar viel de Berlijnse Muur?', options: ['1987', '1989', '1991', '1993'], correct: 'B' },
-        { id: 'q3', text: 'Welke planeet heeft de kortste dag?', options: ['Mars', 'Venus', 'Jupiter', 'Saturnus'], correct: 'C' }
+      var QUESTION_BANK = [
+        { id: 'q1', category: 'Geografie', difficulty: 'Makkelijk', text: 'Wat is de hoofdstad van Gelderland?', options: ['Nijmegen', 'Arnhem', 'Apeldoorn', 'Zutphen'], correct: 'B' },
+        { id: 'q2', category: 'Geschiedenis', difficulty: 'Gemiddeld', text: 'In welk jaar viel de Berlijnse Muur?', options: ['1987', '1989', '1991', '1993'], correct: 'B' },
+        { id: 'q3', category: 'Wetenschap', difficulty: 'Gemiddeld', text: 'Welke planeet heeft de kortste dag?', options: ['Mars', 'Venus', 'Jupiter', 'Saturnus'], correct: 'C' },
+        { id: 'q4', category: 'Sport', difficulty: 'Makkelijk', text: 'Wat is de standaarddiameter van een moderne tafeltennisbal?', options: ['38 mm', '40 mm', '42 mm', '44 mm'], correct: 'B' },
+        { id: 'q5', category: 'Muziek', difficulty: 'Gemiddeld', text: 'Welke band bracht in 1979 het album The Wall uit?', options: ['Queen', 'Pink Floyd', 'Led Zeppelin', 'Dire Straits'], correct: 'B' },
+        { id: 'q6', category: 'Film & TV', difficulty: 'Moeilijk', text: 'Wie schreef de roman 1984?', options: ['Aldous Huxley', 'George Orwell', 'Ray Bradbury', 'H.G. Wells'], correct: 'B' },
+        { id: 'q7', category: 'Algemeen', difficulty: 'Makkelijk', text: 'Welk land heeft de langste landgrens ter wereld?', options: ['Rusland', 'Canada', 'China', 'Brazilië'], correct: 'B' }
       ];
 
       var stateKey = function () { return 'pubquiz_clean_' + gameCode; };
@@ -167,6 +267,7 @@
       var channel = ('BroadcastChannel' in window) ? new BroadcastChannel('pubquiz_clean_' + gameCode) : null;
 
       var state = loadState();
+      recalculateScores(state);
 
       function showToast(msg, type) {
         var el = document.getElementById('toast');
@@ -186,15 +287,138 @@
         if (d && detail) d.textContent = detail;
       }
 
+      function defaultSettings() {
+        return {
+          title: 'Pubquiz Studio',
+          questionCount: 5,
+          difficulty: 'Gemiddeld',
+          timeLimit: 30,
+          pointsPerQuestion: 100,
+          categories: CATEGORIES.slice(),
+          timerActive: false,
+          speedBonus: false,
+          pinRequired: true
+        };
+      }
+
       function defaultState() {
         return {
           code: gameCode,
           baseUrl: 'https://robertkleinwassink.github.io/pubquiz/',
           phase: 'lobby',
           qIndex: -1,
+          revealedQuestions: {},
+          settings: defaultSettings(),
           teams: {},
           updatedAt: Date.now()
         };
+      }
+
+      function getActiveQuestions(targetState) {
+        var cfg = Object.assign(defaultSettings(), (targetState && targetState.settings) || {});
+        var cats = Array.isArray(cfg.categories) && cfg.categories.length ? cfg.categories : CATEGORIES;
+        var filtered = QUESTION_BANK.filter(function (q) {
+          var catOk = cats.indexOf(q.category) >= 0;
+          var diffOk = cfg.difficulty === 'Gemengd' || q.difficulty === cfg.difficulty;
+          return catOk && diffOk;
+        });
+        if (!filtered.length) {
+          filtered = QUESTION_BANK.filter(function (q) { return cats.indexOf(q.category) >= 0; });
+        }
+        if (!filtered.length) filtered = QUESTION_BANK.slice();
+        var maxCount = Math.max(1, Math.min(QUESTION_BANK.length, Number(cfg.questionCount) || 5));
+        return filtered.slice(0, maxCount);
+      }
+
+      function recalculateScores(targetState) {
+        if (!targetState || !targetState.teams) return;
+        var cfg = Object.assign(defaultSettings(), (targetState.settings) || {});
+        var pts = Number(cfg.pointsPerQuestion) || 100;
+        var revealed = targetState.revealedQuestions || {};
+        var qMap = {};
+        QUESTION_BANK.forEach(function (q) { qMap[q.id] = q; });
+
+        Object.keys(targetState.teams).forEach(function (tid) {
+          var team = targetState.teams[tid];
+          if (!team) return;
+          team.answers = team.answers || {};
+          var total = 0;
+          Object.keys(team.answers).forEach(function (qid) {
+            var q = qMap[qid];
+            var sub = team.answers[qid];
+            if (!q || !sub) return;
+            var isCorrect = String(sub.answer || '').toUpperCase() === String(q.correct || '').toUpperCase();
+            sub.isCorrect = isCorrect;
+            if (revealed[qid] || sub.graded) {
+              sub.graded = true;
+              if (isCorrect) total += pts;
+            }
+          });
+          team.score = total;
+        });
+      }
+
+      function mergeAnswers(localAnswers, remoteAnswers) {
+        var merged = Object.assign({}, localAnswers || {});
+        var incoming = remoteAnswers || {};
+        Object.keys(incoming).forEach(function (qid) {
+          var loc = merged[qid];
+          var rem = incoming[qid];
+          if (!loc) {
+            merged[qid] = Object.assign({}, rem);
+            return;
+          }
+          var locTs = Number(loc.submittedAt || 0);
+          var remTs = Number(rem.submittedAt || 0);
+          if (remTs > locTs) {
+            merged[qid] = Object.assign({}, loc, rem);
+          } else if (remTs === locTs && rem.graded && !loc.graded) {
+            merged[qid] = Object.assign({}, loc, { graded: true, isCorrect: rem.isCorrect });
+          }
+        });
+        return merged;
+      }
+
+      function mergeStates(localState, remoteState) {
+        var base = defaultState();
+        var loc = Object.assign(base, localState || {});
+        var rem = remoteState || {};
+        var useRemoteMeta = Number(rem.updatedAt || 0) >= Number(loc.updatedAt || 0);
+
+        var merged = {
+          code: useRemoteMeta && rem.code ? rem.code : loc.code,
+          baseUrl: (useRemoteMeta && rem.baseUrl) ? rem.baseUrl : (loc.baseUrl || base.baseUrl),
+          phase: useRemoteMeta && rem.phase ? rem.phase : loc.phase,
+          qIndex: useRemoteMeta && typeof rem.qIndex === 'number' ? rem.qIndex : loc.qIndex,
+          revealedQuestions: Object.assign({}, loc.revealedQuestions || {}, rem.revealedQuestions || {}),
+          settings: Object.assign(defaultSettings(), loc.settings || {}, useRemoteMeta ? (rem.settings || {}) : {}),
+          teams: {},
+          updatedAt: Math.max(Number(loc.updatedAt || 0), Number(rem.updatedAt || 0))
+        };
+
+        var allTeamIds = {};
+        Object.keys(loc.teams || {}).forEach(function (id) { allTeamIds[id] = true; });
+        Object.keys(rem.teams || {}).forEach(function (id) { allTeamIds[id] = true; });
+
+        Object.keys(allTeamIds).forEach(function (id) {
+          var lt = (loc.teams && loc.teams[id]) || null;
+          var rt = (rem.teams && rem.teams[id]) || null;
+          if (!lt) {
+            merged.teams[id] = Object.assign({}, rt, { answers: mergeAnswers({}, rt.answers) });
+          } else if (!rt) {
+            merged.teams[id] = Object.assign({}, lt, { answers: mergeAnswers(lt.answers, {}) });
+          } else {
+            merged.teams[id] = Object.assign({}, lt, rt, {
+              name: rt.name || lt.name,
+              pin: rt.pin || lt.pin,
+              members: (rt.members && rt.members.length) ? rt.members : (lt.members || []),
+              answers: mergeAnswers(lt.answers, rt.answers)
+            });
+          }
+        });
+
+        recalculateScores(merged);
+        return merged;
       }
 
       function loadState() {
@@ -203,7 +427,7 @@
           var raw = localStorage.getItem(stateKey());
           if (raw) {
             var p = JSON.parse(raw);
-            if (p && p.teams) return Object.assign(base, p);
+            if (p && p.teams) return Object.assign(base, p, { settings: Object.assign(defaultSettings(), p.settings || {}) });
           }
         } catch (_) {}
         return base;
@@ -231,8 +455,8 @@
             var d = null;
             try { d = JSON.parse(txt); } catch (_) {}
             if (d && d.ok) {
-              if (d.state && ((d.state.updatedAt || 0) >= (state.updatedAt || 0) || Object.keys(state.teams || {}).length === 0)) {
-                state = Object.assign(defaultState(), d.state);
+              if (d.state) {
+                state = mergeStates(state, d.state);
                 try { localStorage.setItem(stateKey(), JSON.stringify(state)); } catch (_) {}
               }
               setStatus('Verbonden', 'Apps Script OK (' + new Date().toLocaleTimeString('nl-NL') + ')');
@@ -250,6 +474,7 @@
       }
 
       function saveState(pushRemote) {
+        recalculateScores(state);
         state.updatedAt = Date.now();
         try { localStorage.setItem(stateKey(), JSON.stringify(state)); } catch (_) {}
         if (channel) channel.postMessage({ type: 'STATE', state: state });
@@ -312,12 +537,25 @@
         container.appendChild(img);
       }
 
+      function renderCategoryCheckboxes() {
+        var cfg = Object.assign(defaultSettings(), state.settings || {});
+        var wrap = document.getElementById('cfg-categories');
+        if (!wrap) return;
+        wrap.innerHTML = CATEGORIES.map(function (cat) {
+          var checked = cfg.categories.indexOf(cat) >= 0;
+          return '<label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ' +
+            (checked ? 'bg-amber-500/20 border-amber-400 text-amber-200' : 'bg-slate-950 border-slate-700 text-slate-400') + '">' +
+            '<input type="checkbox" data-cat="' + cat + '" ' + (checked ? 'checked' : '') + ' class="rounded" />' +
+            '<span>' + cat + '</span></label>';
+        }).join('');
+      }
+
       function setView(nextView) {
         view = nextView;
-        ['host', 'screen', 'play'].forEach(function (v) {
+        ['host', 'screen', 'play', 'settings'].forEach(function (v) {
           document.getElementById('view-' + v).classList.toggle('hidden', v !== view);
         });
-        document.querySelectorAll('.nav-btn').forEach(function (b) {
+        document.querySelectorAll('.nav-btn[data-view]').forEach(function (b) {
           var active = b.dataset.view === view;
           b.className = 'nav-btn px-3 py-2 rounded-xl text-sm font-bold ' + (active ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-200');
         });
@@ -325,22 +563,52 @@
       }
 
       function render() {
+        recalculateScores(state);
+        var cfg = Object.assign(defaultSettings(), state.settings || {});
+        var questions = getActiveQuestions(state);
+
         document.getElementById('badge-code').textContent = gameCode;
+        var badgeTitle = document.getElementById('badge-title');
+        if (badgeTitle) badgeTitle.textContent = '· ' + (cfg.title || 'Pubquiz Studio');
+        document.getElementById('print-title').textContent = (cfg.title || 'Pubquiz Studio') + ' — Teamkaarten';
+
         var sUrl = getScriptUrl();
         document.getElementById('sync-label').textContent = sUrl ? 'Sync: Google Apps Script actief' : 'Sync: Lokaal (geen Apps Script URL)';
+        document.getElementById('cfg-script-url').value = sUrl;
+        document.getElementById('cfg-script-url-settings').value = sUrl;
         document.getElementById('cfg-base-url').value = state.baseUrl || '';
         document.getElementById('cfg-code').value = gameCode;
-        document.getElementById('cfg-script-url').value = sUrl;
+        document.getElementById('cfg-title').value = cfg.title || '';
+        document.getElementById('cfg-question-count').value = cfg.questionCount || 5;
+        document.getElementById('cfg-difficulty').value = cfg.difficulty || 'Gemiddeld';
+        document.getElementById('cfg-time-limit').value = cfg.timeLimit || 30;
+        document.getElementById('cfg-points').value = cfg.pointsPerQuestion || 100;
+        document.getElementById('cfg-timer-active').checked = Boolean(cfg.timerActive);
+        document.getElementById('cfg-speed-bonus').checked = Boolean(cfg.speedBonus);
+        document.getElementById('cfg-pin-required').checked = cfg.pinRequired !== false;
+        renderCategoryCheckboxes();
 
-        var q = state.qIndex >= 0 ? QUESTIONS[state.qIndex] : null;
-        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + QUESTIONS.length;
+        var q = (state.qIndex >= 0 && state.qIndex < questions.length) ? questions[state.qIndex] : null;
+        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length;
         document.getElementById('host-question').textContent = q ? q.text + ' (Juist: ' + q.correct + ')' : 'Nog geen actieve vraag';
+        document.getElementById('host-meta').textContent =
+          'Categorie: ' + (q ? q.category : cfg.categories.join(', ')) +
+          ' · Moeilijkheid: ' + cfg.difficulty +
+          ' · Punten: ' + cfg.pointsPerQuestion +
+          (cfg.timerActive ? ' · Timer: ' + cfg.timeLimit + 's' : '');
 
         var teams = Object.values(state.teams || {});
         document.getElementById('team-count').textContent = teams.length + ' teams';
         var list = document.getElementById('team-list');
         list.innerHTML = teams.map(function (t) {
-          var ans = q && t.answers && t.answers[q.id] ? ' · Antwoord: ' + t.answers[q.id].answer : '';
+          var sub = q && t.answers && t.answers[q.id];
+          var ans = '';
+          if (sub) {
+            ans = ' · Antwoord: ' + sub.answer;
+            if (state.revealedQuestions && state.revealedQuestions[q.id]) {
+              ans += sub.isCorrect ? ' (GOED)' : ' (FOUT)';
+            }
+          }
           return '<div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950 border border-slate-800 rounded-xl p-3">' +
             '<div><strong class="text-sm">' + t.name + '</strong> <span class="font-mono text-xs text-amber-400">PIN ' + t.pin + '</span>' +
             '<div class="text-xs text-slate-400">' + (t.members || []).join(', ') + ans + '</div></div>' +
@@ -371,7 +639,9 @@
         }
 
         // Groot scherm
-        document.getElementById('screen-meta').textContent = q ? 'Vraag ' + (state.qIndex + 1) + ' van ' + QUESTIONS.length : 'Lobby · Code ' + gameCode;
+        document.getElementById('screen-meta').textContent = q
+          ? q.category + ' · Vraag ' + (state.qIndex + 1) + ' van ' + questions.length
+          : 'Lobby · Code ' + gameCode;
         document.getElementById('screen-question').textContent = q ? q.text : 'Scan je team-QR en wacht op de spelleider';
         document.getElementById('screen-options').innerHTML = q
           ? q.options.map(function (o, i) {
@@ -385,7 +655,7 @@
         // Teamtelefoon
         var playTeam = unlockedTeamId && state.teams[unlockedTeamId];
         var urlTeam = urlTeamId && state.teams[urlTeamId];
-        if (!playTeam && urlTeam && urlPin && String(urlTeam.pin) === urlPin) {
+        if (!playTeam && urlTeam && (!cfg.pinRequired || (urlPin && String(urlTeam.pin) === urlPin))) {
           unlockedTeamId = urlTeam.id;
           playTeam = urlTeam;
         }
@@ -396,12 +666,12 @@
         var labelEl = document.getElementById('play-team-label');
         if (urlTeam) {
           labelEl.textContent = 'Gekoppeld team: ' + urlTeam.name;
-          statusMsgEl.textContent = 'Vul de 4-cijferige PIN in om te starten.';
+          statusMsgEl.textContent = cfg.pinRequired ? 'Vul de 4-cijferige PIN in om te starten.' : 'Klik op Starten om te beginnen.';
         } else if (urlTeamId) {
           labelEl.textContent = 'Team-ID: ' + urlTeamId;
           statusMsgEl.textContent = isFetchingRemote
             ? 'Quizdata ophalen uit Google Apps Script...'
-            : 'Team nog niet gevonden in quiz ' + gameCode + '. Controleer of de spelleider op "Opslaan & syncen" heeft geklikt, of vul de PIN in.';
+            : 'Team nog niet gevonden in quiz ' + gameCode + '. Controleer of de spelleider heeft gesynchroniseerd.';
         } else {
           labelEl.textContent = 'Geen team in URL gevonden';
           statusMsgEl.textContent = 'Scan de QR-kaart van de spelleider of open de teamlink.';
@@ -425,8 +695,14 @@
             document.querySelectorAll('.ans-btn').forEach(function (b) {
               b.addEventListener('click', function () {
                 if (state.phase !== 'question') return;
+                var submittedAt = Date.now();
                 playTeam.answers = playTeam.answers || {};
-                playTeam.answers[q.id] = { answer: b.dataset.ans };
+                playTeam.answers[q.id] = {
+                  answer: b.dataset.ans,
+                  submittedAt: submittedAt,
+                  graded: false,
+                  isCorrect: b.dataset.ans === q.correct
+                };
                 saveState(false);
                 var sUrlNow = getScriptUrl();
                 if (sUrlNow) {
@@ -439,21 +715,22 @@
                       teamId: playTeam.id,
                       pin: playTeam.pin,
                       questionId: q.id,
-                      answerPayload: { answer: b.dataset.ans }
+                      answerPayload: { answer: b.dataset.ans, submittedAt: submittedAt }
                     })
                   }).catch(function () {});
                 }
               });
             });
-            document.getElementById('play-feedback').textContent = state.phase === 'revealed'
-              ? (existingAns && existingAns.answer === q.correct ? 'Goed!' : 'Helaas, juist is ' + q.correct)
+            var isRevealed = state.phase === 'revealed' || Boolean(state.revealedQuestions && state.revealedQuestions[q.id]);
+            document.getElementById('play-feedback').textContent = isRevealed
+              ? (existingAns && existingAns.answer === q.correct ? 'Goed! (+' + (cfg.pointsPerQuestion || 100) + ' pt)' : 'Helaas, juist is ' + q.correct)
               : (existingAns ? 'Antwoord ' + existingAns.answer + ' opgeslagen' : 'Kies A, B, C of D');
           }
         }
 
         // Printblad
         var printTeams = printOnlyTeamId && state.teams[printOnlyTeamId] ? [state.teams[printOnlyTeamId]] : teams;
-        document.getElementById('print-sub').textContent = 'Quizcode: ' + gameCode + ' · ' + printTeams.length + ' kaart(en)';
+        document.getElementById('print-sub').textContent = 'Quizcode: ' + gameCode + ' · ' + cfg.difficulty + ' · ' + printTeams.length + ' kaart(en)';
         var pGrid = document.getElementById('print-grid');
         pGrid.innerHTML = printTeams.map(function (t, i) {
           return '<div class="qr-sheet-card flex items-center gap-3">' +
@@ -468,42 +745,9 @@
         });
       }
 
-      document.querySelectorAll('.nav-btn').forEach(function (b) {
-        b.addEventListener('click', function () { setView(b.dataset.view); });
-      });
-
-      document.getElementById('team-form').addEventListener('submit', function (e) {
-        e.preventDefault();
-        var name = document.getElementById('team-name').value.trim();
-        if (!name) return;
-        var members = document.getElementById('team-members').value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
-        var pinInput = document.getElementById('team-pin').value.replace(/[^0-9]/g, '').slice(0, 4);
-        var pin = pinInput.length === 4 ? pinInput : String(Math.floor(1000 + Math.random() * 9000));
-        var id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 16) + '-' + Math.random().toString(36).slice(2, 5);
-        state.teams[id] = { id: id, name: name, members: members, pin: pin, score: 0, answers: {} };
-        selectedTeamId = id;
-        e.target.reset();
-        saveState();
-        showToast('Team "' + name + '" aangemaakt (PIN ' + pin + ').', 'success');
-      });
-
-      document.getElementById('btn-unlock').addEventListener('click', function () {
-        var pin = (document.getElementById('play-pin-input').value || '').replace(/[^0-9]/g, '').slice(0, 4);
-        var team = urlTeamId && state.teams[urlTeamId];
-        if (team && String(team.pin) === pin) {
-          unlockedTeamId = team.id;
-          render();
-        } else if (!team && urlTeamId && pin.length === 4) {
-          // Laatste redmiddel als sync nog achterloopt: haal eerst remote op
-          pullRemoteState(true);
-          showToast('Quizdata wordt opgehaald, probeer zo nogmaals.', 'error');
-        } else {
-          showToast('Onjuiste PIN of onbekend team.', 'error');
-        }
-      });
-
-      document.getElementById('btn-test-script').addEventListener('click', function () {
-        var url = (document.getElementById('cfg-script-url').value || '').trim();
+      function runScriptTest(sourceInputId) {
+        var el = document.getElementById(sourceInputId);
+        var url = (el ? el.value : '').trim();
         if (!url) {
           showToast('Vul eerst een Apps Script URL in.', 'error');
           return;
@@ -534,16 +778,119 @@
             setStatus('Test mislukt', reason);
             showToast('Test mislukt: ' + reason, 'error');
           });
+      }
+
+      document.querySelectorAll('.nav-btn[data-view]').forEach(function (b) {
+        b.addEventListener('click', function () { setView(b.dataset.view); });
       });
 
-      document.getElementById('btn-save-cfg').addEventListener('click', function () {
+      document.getElementById('team-form').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var name = document.getElementById('team-name').value.trim();
+        if (!name) return;
+        var members = document.getElementById('team-members').value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+        var pinInput = document.getElementById('team-pin').value.replace(/[^0-9]/g, '').slice(0, 4);
+        var pin = pinInput.length === 4 ? pinInput : String(Math.floor(1000 + Math.random() * 9000));
+        var id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 16) + '-' + Math.random().toString(36).slice(2, 5);
+        state.teams[id] = { id: id, name: name, members: members, pin: pin, score: 0, answers: {} };
+        selectedTeamId = id;
+        e.target.reset();
+        saveState();
+        showToast('Team "' + name + '" aangemaakt (PIN ' + pin + ').', 'success');
+      });
+
+      document.getElementById('btn-unlock').addEventListener('click', function () {
+        var cfg = Object.assign(defaultSettings(), state.settings || {});
+        var team = urlTeamId && state.teams[urlTeamId];
+        var pin = (document.getElementById('play-pin-input').value || '').replace(/[^0-9]/g, '').slice(0, 4);
+        if (team && (!cfg.pinRequired || String(team.pin) === pin)) {
+          unlockedTeamId = team.id;
+          render();
+        } else if (!team && urlTeamId && pin.length === 4) {
+          pullRemoteState(true);
+          showToast('Quizdata wordt opgehaald, probeer zo nogmaals.', 'error');
+        } else {
+          showToast('Onjuiste PIN of onbekend team.', 'error');
+        }
+      });
+
+      document.getElementById('btn-test-script').addEventListener('click', function () { runScriptTest('cfg-script-url'); });
+      document.getElementById('btn-test-script-settings').addEventListener('click', function () { runScriptTest('cfg-script-url-settings'); });
+
+      document.getElementById('btn-quick-sync').addEventListener('click', function () {
+        try { localStorage.setItem(scriptKey, document.getElementById('cfg-script-url').value.trim()); } catch (_) {}
+        saveState();
+        showToast('Gesynchroniseerd met Google Apps Script.', 'success');
+      });
+
+      document.getElementById('btn-save-settings').addEventListener('click', function () {
+        var selectedCats = Array.prototype.slice.call(document.querySelectorAll('#cfg-categories input[type="checkbox"]:checked'))
+          .map(function (cb) { return cb.dataset.cat; });
+        if (!selectedCats.length) selectedCats = CATEGORIES.slice();
+
+        state.settings = {
+          title: (document.getElementById('cfg-title').value || 'Pubquiz Studio').trim(),
+          questionCount: Math.max(1, Math.min(QUESTION_BANK.length, Number(document.getElementById('cfg-question-count').value) || 5)),
+          difficulty: document.getElementById('cfg-difficulty').value || 'Gemiddeld',
+          timeLimit: Math.max(5, Number(document.getElementById('cfg-time-limit').value) || 30),
+          pointsPerQuestion: Math.max(10, Number(document.getElementById('cfg-points').value) || 100),
+          categories: selectedCats,
+          timerActive: document.getElementById('cfg-timer-active').checked,
+          speedBonus: document.getElementById('cfg-speed-bonus').checked,
+          pinRequired: document.getElementById('cfg-pin-required').checked
+        };
         state.baseUrl = document.getElementById('cfg-base-url').value.trim();
         var nextCode = (document.getElementById('cfg-code').value || gameCode).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || gameCode;
-        try { localStorage.setItem(scriptKey, document.getElementById('cfg-script-url').value.trim()); } catch (_) {}
+        try { localStorage.setItem(scriptKey, document.getElementById('cfg-script-url-settings').value.trim()); } catch (_) {}
         gameCode = nextCode;
         state.code = nextCode;
+        state.qIndex = -1;
+        state.phase = 'lobby';
         saveState();
         showToast('Instellingen opgeslagen & gesynchroniseerd!', 'success');
+      });
+
+      document.getElementById('btn-reset-quiz').addEventListener('click', function () {
+        state.phase = 'lobby';
+        state.qIndex = -1;
+        state.revealedQuestions = {};
+        Object.keys(state.teams || {}).forEach(function (tid) {
+          state.teams[tid].answers = {};
+          state.teams[tid].score = 0;
+        });
+        saveState();
+        showToast('Scores en antwoorden gereset.', 'success');
+      });
+
+      document.getElementById('btn-export-json').addEventListener('click', function () {
+        var blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'pubquiz-' + gameCode.toLowerCase() + '.json';
+        a.click();
+        URL.revokeObjectURL(a.href);
+        showToast('JSON geëxporteerd.', 'success');
+      });
+
+      document.getElementById('input-import-json').addEventListener('change', function (e) {
+        var file = e.target.files && e.target.files[0];
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function () {
+          try {
+            var imported = JSON.parse(String(reader.result || '{}'));
+            if (imported && typeof imported === 'object') {
+              state = mergeStates(defaultState(), imported);
+              if (imported.code) gameCode = String(imported.code).toUpperCase().slice(0, 10);
+              saveState();
+              showToast('JSON geïmporteerd.', 'success');
+            }
+          } catch (_) {
+            showToast('Ongeldig JSON-bestand.', 'error');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
       });
 
       document.getElementById('btn-demo').addEventListener('click', function () {
@@ -557,21 +904,19 @@
 
       document.getElementById('btn-start').addEventListener('click', function () { state.qIndex = 0; state.phase = 'question'; saveState(); });
       document.getElementById('btn-next').addEventListener('click', function () {
-        if (state.qIndex + 1 < QUESTIONS.length) { state.qIndex += 1; state.phase = 'question'; } else { state.phase = 'lobby'; state.qIndex = -1; }
+        var questions = getActiveQuestions(state);
+        if (state.qIndex + 1 < questions.length) { state.qIndex += 1; state.phase = 'question'; } else { state.phase = 'lobby'; state.qIndex = -1; }
         saveState();
       });
       document.getElementById('btn-reveal').addEventListener('click', function () {
-        var q = state.qIndex >= 0 ? QUESTIONS[state.qIndex] : null;
-        if (!q || state.phase === 'revealed') return;
-        Object.values(state.teams).forEach(function (t) {
-          var sub = t.answers && t.answers[q.id];
-          if (sub && !sub.graded) {
-            sub.graded = true;
-            if (sub.answer === q.correct) t.score = (t.score || 0) + 100;
-          }
-        });
+        var questions = getActiveQuestions(state);
+        var q = (state.qIndex >= 0 && state.qIndex < questions.length) ? questions[state.qIndex] : null;
+        if (!q) return;
+        state.revealedQuestions = state.revealedQuestions || {};
+        state.revealedQuestions[q.id] = true;
         state.phase = 'revealed';
         saveState();
+        showToast('Antwoord ' + q.correct + ' onthuld en scores herberekend.', 'success');
       });
 
       document.getElementById('btn-print-all').addEventListener('click', function () { printOnlyTeamId = ''; render(); setTimeout(function () { window.print(); }, 150); });
@@ -585,7 +930,10 @@
 
       if (channel) {
         channel.onmessage = function (ev) {
-          if (ev.data && ev.data.type === 'STATE') { state = ev.data.state; render(); }
+          if (ev.data && ev.data.type === 'STATE') {
+            state = mergeStates(state, ev.data.state);
+            render();
+          }
         };
       }
 
