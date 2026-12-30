@@ -42,6 +42,7 @@
         <div class="flex items-center gap-2">
           <span class="font-black text-lg">Pubquiz Studio</span>
           <span id="badge-code" class="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-amber-400">QUIZ26</span>
+          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.13</span>
           <span id="badge-title" class="text-xs text-slate-400 hidden sm:inline">· Pubquiz</span>
         </div>
         <div id="sync-label" class="text-xs text-amber-300">Sync: Lokaal (stel Apps Script URL in voor losse telefoons)</div>
@@ -471,15 +472,20 @@
           if (!team) return;
           team.answers = team.answers || {};
           var total = 0;
+          var seenQids = {};
           Object.keys(team.answers).forEach(function (qid) {
+            if (seenQids[qid]) return;
+            seenQids[qid] = true;
             var q = qMap[qid];
             var sub = team.answers[qid];
-            if (!q || !sub) return;
+            if (!q || !sub || !sub.answer) return;
             var isCorrect = String(sub.answer || '').toUpperCase() === String(q.correct || '').toUpperCase();
             sub.isCorrect = isCorrect;
-            if (revealed[qid] || sub.graded) {
+            if (revealed[qid]) {
               sub.graded = true;
               if (isCorrect) total += pts;
+            } else {
+              sub.graded = false;
             }
           });
           team.score = total;
@@ -701,6 +707,8 @@
         view = nextView;
         var navEl = document.getElementById('nav-buttons');
         if (navEl) navEl.classList.toggle('hidden', view === 'play');
+        var verEl = document.getElementById('badge-version');
+        if (verEl) verEl.classList.toggle('hidden', view === 'play');
         ['host', 'screen', 'play', 'settings'].forEach(function (v) {
           document.getElementById('view-' + v).classList.toggle('hidden', v !== view);
         });
@@ -768,7 +776,7 @@
         renderCategoryCheckboxes();
 
         var q = (state.qIndex >= 0 && state.qIndex < questions.length) ? questions[state.qIndex] : null;
-        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length;
+        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.13';
         var hostTimerEl = document.getElementById('host-timer');
         var hostRem = getRemainingSeconds(state);
         if (hostTimerEl) {
@@ -876,16 +884,34 @@
           } else {
             document.getElementById('play-question').textContent = q.text;
             var existingAns = playTeam.answers && playTeam.answers[q.id];
+            var remSec = getRemainingSeconds(state);
+            var timerEl = document.getElementById('play-timer');
+            if (timerEl) {
+              if (cfg.timerActive && state.phase === 'question' && remSec !== null) {
+                timerEl.textContent = remSec + 's';
+                timerEl.classList.remove('hidden');
+              } else {
+                timerEl.classList.add('hidden');
+              }
+            }
+            var timeExpired = Boolean(cfg.timerActive && state.phase === 'question' && remSec !== null && remSec <= 0);
+            var lockedByTime = timeExpired && !existingAns;
             document.getElementById('play-controls').innerHTML = q.options.map(function (o, i) {
               var l = 'ABCD'[i];
               var picked = existingAns && existingAns.answer === l;
-              return '<button type="button" data-ans="' + l + '" class="ans-btn w-full text-left p-3 rounded-xl border ' + (picked ? 'bg-amber-500 text-slate-950 font-black border-amber-400' : 'bg-slate-900 border-slate-700 font-bold') + '">' + l + '. ' + o + '</button>';
+              var disabledAttr = (state.phase !== 'question' || timeExpired) ? ' disabled' : '';
+              var cls = picked
+                ? 'bg-amber-500 text-slate-950 font-black border-amber-400'
+                : (timeExpired ? 'bg-slate-900/60 border-slate-800 text-slate-500 font-bold cursor-not-allowed' : 'bg-slate-900 border-slate-700 font-bold');
+              return '<button type="button" data-ans="' + l + '" class="ans-btn w-full text-left p-3 rounded-xl border ' + cls + '"' + disabledAttr + '>' + l + '. ' + o + '</button>';
             }).join('');
             document.querySelectorAll('.ans-btn').forEach(function (b) {
               b.addEventListener('click', function () {
                 if (state.phase !== 'question') return;
-                if (cfg.timerActive && isQuestionTimedOut(state, q.id)) {
-                  showToast('Tijd is om — antwoord niet meer geaccepteerd.', 'error');
+                var nowRem = getRemainingSeconds(state);
+                if (cfg.timerActive && nowRem !== null && nowRem <= 0) {
+                  showToast('Tijd is om — antwoord niet meer mogelijk.', 'error');
+                  render();
                   return;
                 }
                 var submittedAt = Date.now();
@@ -914,22 +940,14 @@
                 }
               });
             });
-            var remSec = getRemainingSeconds(state);
-            var timerEl = document.getElementById('play-timer');
-            if (timerEl) {
-              if (cfg.timerActive && state.phase === 'question' && remSec !== null) {
-                timerEl.textContent = remSec + 's';
-                timerEl.classList.remove('hidden');
-              } else {
-                timerEl.classList.add('hidden');
-              }
-            }
-            var timedOut = cfg.timerActive && remSec !== null && remSec <= 0 && !existingAns;
             var isRevealed = state.phase === 'revealed' || Boolean(state.revealedQuestions && state.revealedQuestions[q.id]);
             var fbText = '';
-            if (timedOut && !existingAns) {
-              fbText = 'Tijd is om — het duurde te lang om nog te antwoorden.';
+            var fbEl = document.getElementById('play-feedback');
+            if (lockedByTime) {
+              fbText = 'Tijd is om — het duurde te lang, antwoord geven is niet meer mogelijk.';
+              fbEl.className = 'text-sm text-rose-400 font-bold';
             } else if (isRevealed) {
+              fbEl.className = 'text-sm text-emerald-300 font-semibold';
               if (!existingAns) {
                 fbText = 'Geen antwoord ingevuld.';
               } else if (existingAns.answer === q.correct) {
@@ -938,9 +956,10 @@
                 fbText = 'Helaas, juist is ' + q.correct;
               }
             } else {
+              fbEl.className = 'text-sm text-emerald-300 font-semibold';
               fbText = existingAns ? 'Antwoord ' + existingAns.answer + ' opgeslagen' : 'Kies A, B, C of D';
             }
-            document.getElementById('play-feedback').textContent = fbText;
+            fbEl.textContent = fbText;
           }
         }
 
