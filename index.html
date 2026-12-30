@@ -42,7 +42,7 @@
         <div class="flex items-center gap-2">
           <span class="font-black text-lg">Pubquiz Studio</span>
           <span id="badge-code" class="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-amber-400">QUIZ26</span>
-          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.16</span>
+          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.18</span>
           <span id="badge-title" class="text-xs text-slate-400 hidden sm:inline">· Pubquiz</span>
         </div>
         <div id="sync-label" class="text-xs text-amber-300">Sync: Lokaal (stel Apps Script URL in voor losse telefoons)</div>
@@ -547,7 +547,7 @@
           questionStartedAt: (useRemoteMeta && typeof rem.questionStartedAt === 'number') ? rem.questionStartedAt : (loc.questionStartedAt || 0),
           resetEpoch: maxEpoch,
           revealedQuestions: mergedRevealed,
-          settings: Object.assign(defaultSettings(), loc.settings || {}, useRemoteMeta ? (rem.settings || {}) : {}),
+          settings: Object.assign(defaultSettings(), loc.settings || {}, rem.settings || {}, useRemoteMeta ? (rem.settings || {}) : {}),
           customQuestions: (Array.isArray(rem.customQuestions) && rem.customQuestions.length >= (Array.isArray(loc.customQuestions) ? loc.customQuestions.length : 0))
             ? rem.customQuestions
             : (Array.isArray(loc.customQuestions) && loc.customQuestions.length ? loc.customQuestions : []),
@@ -634,7 +634,11 @@
             if (d && d.ok) {
               if (d.state) {
                 var prevCustom = (Array.isArray(state.customQuestions) && state.customQuestions.length) ? state.customQuestions : customQuestions;
+                var prevEpoch = Number(state.resetEpoch || 0);
                 state = mergeStates(state, d.state);
+                if (Number(state.resetEpoch || 0) > prevEpoch) {
+                  unlockedTeamId = '';
+                }
                 if ((!Array.isArray(state.customQuestions) || !state.customQuestions.length) && Array.isArray(prevCustom) && prevCustom.length) {
                   state.customQuestions = prevCustom;
                 }
@@ -804,7 +808,7 @@
         renderCategoryCheckboxes();
 
         var q = (state.qIndex >= 0 && state.qIndex < questions.length) ? questions[state.qIndex] : null;
-        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.16';
+        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.18';
         var hostTimerEl = document.getElementById('host-timer');
         var hostRem = getRemainingSeconds(state);
         if (hostTimerEl) {
@@ -904,6 +908,7 @@
 
         if (playTeam) {
           document.getElementById('play-team-name').textContent = playTeam.name;
+          recalculateScores(state);
           document.getElementById('play-score').textContent = Math.max(0, Number(playTeam.score || 0)) + ' pt';
           if (!q || state.phase === 'lobby') {
             document.getElementById('play-question').textContent = 'Wachten op de spelleider...';
@@ -966,6 +971,7 @@
                     body: JSON.stringify({
                       action: 'submitAnswer',
                       game: gameCode,
+                      resetEpoch: Number(state.resetEpoch || 0),
                       teamId: playTeam.id,
                       pin: playTeam.pin,
                       questionId: q.id,
