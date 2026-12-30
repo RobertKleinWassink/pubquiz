@@ -42,7 +42,7 @@
         <div class="flex items-center gap-2">
           <span class="font-black text-lg">Pubquiz Studio</span>
           <span id="badge-code" class="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-amber-400">QUIZ26</span>
-          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.14</span>
+          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.16</span>
           <span id="badge-title" class="text-xs text-slate-400 hidden sm:inline">· Pubquiz</span>
         </div>
         <div id="sync-label" class="text-xs text-amber-300">Sync: Lokaal (stel Apps Script URL in voor losse telefoons)</div>
@@ -489,7 +489,7 @@
               sub.graded = false;
             }
           });
-          team.score = total;
+          team.score = Math.max(0, total);
         });
       }
 
@@ -633,7 +633,11 @@
             try { d = JSON.parse(txt); } catch (_) {}
             if (d && d.ok) {
               if (d.state) {
+                var prevCustom = (Array.isArray(state.customQuestions) && state.customQuestions.length) ? state.customQuestions : customQuestions;
                 state = mergeStates(state, d.state);
+                if ((!Array.isArray(state.customQuestions) || !state.customQuestions.length) && Array.isArray(prevCustom) && prevCustom.length) {
+                  state.customQuestions = prevCustom;
+                }
                 try { localStorage.setItem(stateKey(), JSON.stringify(state)); } catch (_) {}
               }
               setStatus('Verbonden', 'Apps Script OK (' + new Date().toLocaleTimeString('nl-NL') + ')');
@@ -800,7 +804,7 @@
         renderCategoryCheckboxes();
 
         var q = (state.qIndex >= 0 && state.qIndex < questions.length) ? questions[state.qIndex] : null;
-        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.14';
+        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.16';
         var hostTimerEl = document.getElementById('host-timer');
         var hostRem = getRemainingSeconds(state);
         if (hostTimerEl) {
@@ -900,7 +904,7 @@
 
         if (playTeam) {
           document.getElementById('play-team-name').textContent = playTeam.name;
-          document.getElementById('play-score').textContent = (playTeam.score || 0) + ' pt';
+          document.getElementById('play-score').textContent = Math.max(0, Number(playTeam.score || 0)) + ' pt';
           if (!q || state.phase === 'lobby') {
             document.getElementById('play-question').textContent = 'Wachten op de spelleider...';
             document.getElementById('play-controls').innerHTML = '';
@@ -1138,7 +1142,7 @@
             body: JSON.stringify({ action: 'resetScores', game: gameCode, state: state })
           }).catch(function () {});
         }
-        saveState();
+        saveState(true);
         showToast('Scores en antwoorden gereset.', 'success');
       });
 
