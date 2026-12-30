@@ -42,7 +42,7 @@
         <div class="flex items-center gap-2">
           <span class="font-black text-lg">Pubquiz Studio</span>
           <span id="badge-code" class="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-amber-400">QUIZ26</span>
-          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.20</span>
+          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.21</span>
           <span id="badge-title" class="text-xs text-slate-400 hidden sm:inline">· Pubquiz</span>
         </div>
         <div id="sync-label" class="text-xs text-amber-300">Sync: Lokaal (stel Apps Script URL in voor losse telefoons)</div>
@@ -321,6 +321,8 @@
         state.qIndex = -1;
         state.phase = 'lobby';
         state.revealedQuestions = {};
+        state.usedQuestions = {};
+        state.questionOrder = [];
         try { localStorage.setItem(customQuestionsKey(), JSON.stringify(items)); } catch (_) {}
         var countEl = document.getElementById('cfg-imported-count');
         if (countEl) countEl.textContent = 'Geïmporteerde vragen: ' + items.length;
@@ -411,6 +413,8 @@
           questionStartedAt: 0,
           resetEpoch: 0,
           revealedQuestions: {},
+          usedQuestions: {},
+          questionOrder: [],
           settings: defaultSettings(),
           teams: {},
           updatedAt: Date.now()
@@ -446,22 +450,74 @@
         return filtered;
       }
 
-      function getActiveQuestions(targetState) {
-        var cfg = Object.assign(defaultSettings(), (targetState && targetState.settings) || {});
+      function ensureQuestionOrder(targetState) {
         var pool = (targetState && Array.isArray(targetState.customQuestions) && targetState.customQuestions.length)
           ? targetState.customQuestions
           : (customQuestions.length ? customQuestions : getFilteredBank(targetState));
+        var cfg = Object.assign(defaultSettings(), (targetState && targetState.settings) || {});
         var desired = Math.max(1, Math.min(MAX_QUESTIONS, Number(cfg.questionCount) || pool.length || 10));
-        var list = [];
-        for (var i = 0; i < desired; i++) {
-          var baseQ = pool[i % pool.length];
-          var copy = Object.assign({}, baseQ);
-          if (i >= pool.length) {
-            copy.id = baseQ.id + '_r' + (Math.floor(i / pool.length) + 1);
-          }
-          list.push(copy);
+        targetState.usedQuestions = targetState.usedQuestions || {};
+        targetState.questionOrder = Array.isArray(targetState.questionOrder) ? targetState.questionOrder.slice() : [];
+
+        // Build map of available questions by id
+        var byId = {};
+        pool.forEach(function (q) { byId[q.id] = q; });
+
+        // Remove any IDs no longer in pool
+        targetState.questionOrder = targetState.questionOrder.filter(function (id) { return Boolean(byId[id]); });
+
+        // Collect unused pool IDs and shuffle
+        var unused = pool.map(function (q) { return q.id; }).filter(function (id) {
+          return !targetState.usedQuestions[id] && targetState.questionOrder.indexOf(id) < 0;
+        });
+        for (var i = unused.length - 1; i > 0; i--) {
+          var j = Math.floor(Math.random() * (i + 1));
+          var tmp = unused[i]; unused[i] = unused[j]; unused[j] = tmp;
         }
-        return list;
+
+        // If we need more to reach desired (or all were used), reset usedQuestions once
+        if (targetState.questionOrder.length + unused.length < desired) {
+          targetState.usedQuestions = {};
+          var rest = pool.map(function (q) { return q.id; }).filter(function (id) {
+            return targetState.questionOrder.indexOf(id) < 0;
+          });
+          for (var k = rest.length - 1; k > 0; k--) {
+            var m = Math.floor(Math.random() * (k + 1));
+            var t2 = rest[k]; rest[k] = rest[m]; rest[m] = t2;
+          }
+          unused = unused.concat(rest);
+        }
+
+        while (targetState.questionOrder.length < desired && unused.length) {
+          targetState.questionOrder.push(unused.shift());
+        }
+
+        var result = [];
+        for (var r = 0; r < targetState.questionOrder.length; r++) {
+          var qObj = byId[targetState.questionOrder[r]];
+          if (qObj) result.push(qObj);
+        }
+        return result;
+      }
+
+      function markQuestionUsed(qid) {
+        if (!qid) return;
+        state.usedQuestions = state.usedQuestions || {};
+        state.usedQuestions[qid] = true;
+      }
+
+      function getActiveQuestions(targetState) {
+        if (!targetState) return getFilteredBank(defaultState());
+        if (Array.isArray(targetState.questionOrder) && targetState.questionOrder.length) {
+          var pool = (Array.isArray(targetState.customQuestions) && targetState.customQuestions.length)
+            ? targetState.customQuestions
+            : (customQuestions.length ? customQuestions : getFilteredBank(targetState));
+          var byId = {};
+          pool.forEach(function (q) { byId[q.id] = q; });
+          var ordered = targetState.questionOrder.map(function (id) { return byId[id]; }).filter(Boolean);
+          if (ordered.length) return ordered;
+        }
+        return ensureQuestionOrder(targetState);
       }
 
       function recalculateScores(targetState) {
@@ -552,6 +608,14 @@
           questionStartedAt: (useRemoteMeta && typeof rem.questionStartedAt === 'number') ? rem.questionStartedAt : (loc.questionStartedAt || 0),
           resetEpoch: maxEpoch,
           revealedQuestions: mergedRevealed,
+          usedQuestions: resetWinner === 'remote'
+            ? Object.assign({}, rem.usedQuestions || {})
+            : (resetWinner === 'local'
+              ? Object.assign({}, loc.usedQuestions || {})
+              : Object.assign({}, loc.usedQuestions || {}, rem.usedQuestions || {})),
+          questionOrder: (Array.isArray(rem.questionOrder) && rem.questionOrder.length >= (Array.isArray(loc.questionOrder) ? loc.questionOrder.length : 0))
+            ? rem.questionOrder.slice()
+            : (Array.isArray(loc.questionOrder) ? loc.questionOrder.slice() : []),
           settings: Object.assign(defaultSettings(), loc.settings || {}, rem.settings || {}, useRemoteMeta ? (rem.settings || {}) : {}),
           customQuestions: (Array.isArray(rem.customQuestions) && rem.customQuestions.length >= (Array.isArray(loc.customQuestions) ? loc.customQuestions.length : 0))
             ? rem.customQuestions
@@ -818,7 +882,7 @@
         renderCategoryCheckboxes();
 
         var q = (state.qIndex >= 0 && state.qIndex < questions.length) ? questions[state.qIndex] : null;
-        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.20';
+        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.21';
         var hostTimerEl = document.getElementById('host-timer');
         var hostRem = getRemainingSeconds(state);
         if (hostTimerEl) {
@@ -1220,9 +1284,13 @@
       }
 
       document.getElementById('btn-start').addEventListener('click', function () {
+        state.questionOrder = [];
+        var questions = ensureQuestionOrder(state);
+        state.questionOrder = questions.map(function (item) { return item.id; });
         state.qIndex = 0;
         state.phase = 'question';
         state.questionStartedAt = Date.now();
+        if (questions[0]) markQuestionUsed(questions[0].id);
         saveState();
       });
       document.getElementById('btn-next').addEventListener('click', function () {
@@ -1235,6 +1303,7 @@
           state.qIndex += 1;
           state.phase = 'question';
           state.questionStartedAt = Date.now();
+          if (questions[state.qIndex]) markQuestionUsed(questions[state.qIndex].id);
           saveState();
           showToast('Vorige vraag verwerkt en scores bijgewerkt.', 'success');
         } else {
@@ -1292,6 +1361,7 @@
                 state.qIndex += 1;
                 state.phase = 'question';
                 state.questionStartedAt = Date.now();
+                if (questionsNow[state.qIndex]) markQuestionUsed(questionsNow[state.qIndex].id);
                 saveState();
                 showToast('Tijd om — automatisch naar vraag ' + (state.qIndex + 1) + '.', 'success');
               } else {
