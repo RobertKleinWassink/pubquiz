@@ -42,7 +42,7 @@
         <div class="flex items-center gap-2">
           <span class="font-black text-lg">Pubquiz Studio</span>
           <span id="badge-code" class="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-amber-400">QUIZ26</span>
-          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.21</span>
+          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.22</span>
           <span id="badge-title" class="text-xs text-slate-400 hidden sm:inline">· Pubquiz</span>
         </div>
         <div id="sync-label" class="text-xs text-amber-300">Sync: Lokaal (stel Apps Script URL in voor losse telefoons)</div>
@@ -843,13 +843,15 @@
         document.getElementById('sync-label').textContent = sUrl ? 'Sync: Google Apps Script actief' : 'Sync: Lokaal (geen Apps Script URL)';
         document.getElementById('cfg-script-url').value = sUrl;
         document.getElementById('cfg-script-url-settings').value = sUrl;
-        document.getElementById('cfg-base-url').value = state.baseUrl || '';
-        document.getElementById('cfg-code').value = gameCode;
-        document.getElementById('cfg-title').value = cfg.title || '';
+        if (!isEditingSettings) {
+          document.getElementById('cfg-base-url').value = state.baseUrl || '';
+          document.getElementById('cfg-code').value = gameCode;
+          document.getElementById('cfg-title').value = cfg.title || '';
 
-        var countInput = document.getElementById('cfg-question-count');
-        if (document.activeElement !== countInput) {
-          countInput.value = cfg.questionCount || 10;
+          var countInput = document.getElementById('cfg-question-count');
+          if (document.activeElement !== countInput) {
+            countInput.value = cfg.questionCount || 10;
+          }
         }
         var bankInfo = document.getElementById('cfg-bank-info');
         var importedPool = (Array.isArray(state.customQuestions) && state.customQuestions.length)
@@ -868,21 +870,28 @@
           }
         }
 
-        document.getElementById('cfg-difficulty').value = cfg.difficulty || 'Gemengd';
-        document.getElementById('cfg-time-limit').value = cfg.timeLimit || 30;
-        var ptsInput = document.getElementById('cfg-points');
-        if (ptsInput && document.activeElement !== ptsInput) {
-          ptsInput.value = cfg.pointsPerQuestion || 100;
+        var settingsSection = document.getElementById('view-settings');
+        var isEditingSettings = settingsSection && !settingsSection.classList.contains('hidden') && (Date.now() - lastSettingsEditAt < 15000);
+        if (!isEditingSettings) {
+          document.getElementById('cfg-difficulty').value = cfg.difficulty || 'Gemengd';
+          var tlInput = document.getElementById('cfg-time-limit');
+          if (tlInput && document.activeElement !== tlInput) {
+            tlInput.value = cfg.timeLimit || 30;
+          }
+          var ptsInput = document.getElementById('cfg-points');
+          if (ptsInput && document.activeElement !== ptsInput) {
+            ptsInput.value = cfg.pointsPerQuestion || 100;
+          }
+          document.getElementById('cfg-timer-active').checked = Boolean(cfg.timerActive);
+          var autoAdvEl = document.getElementById('cfg-auto-advance');
+          if (autoAdvEl) autoAdvEl.checked = cfg.autoAdvance !== false;
+          document.getElementById('cfg-speed-bonus').checked = Boolean(cfg.speedBonus);
+          document.getElementById('cfg-pin-required').checked = cfg.pinRequired !== false;
+          renderCategoryCheckboxes();
         }
-        document.getElementById('cfg-timer-active').checked = Boolean(cfg.timerActive);
-        var autoAdvEl = document.getElementById('cfg-auto-advance');
-        if (autoAdvEl) autoAdvEl.checked = cfg.autoAdvance !== false;
-        document.getElementById('cfg-speed-bonus').checked = Boolean(cfg.speedBonus);
-        document.getElementById('cfg-pin-required').checked = cfg.pinRequired !== false;
-        renderCategoryCheckboxes();
 
         var q = (state.qIndex >= 0 && state.qIndex < questions.length) ? questions[state.qIndex] : null;
-        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.21';
+        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.22';
         var hostTimerEl = document.getElementById('host-timer');
         var hostRem = getRemainingSeconds(state);
         if (hostTimerEl) {
@@ -1203,6 +1212,7 @@
         state.qIndex = -1;
         state.phase = 'lobby';
         saveState();
+        lastSettingsEditAt = 0;
         showToast('Instellingen opgeslagen (' + desiredCount + ' vragen) & gesynchroniseerd!', 'success');
       });
 
@@ -1396,6 +1406,15 @@
         e.target.value = '';
       });
 
+            var lastSettingsEditAt = 0;
+      var settingsSec = document.getElementById('view-settings');
+      if (settingsSec) {
+        ['input', 'change'].forEach(function (evName) {
+          settingsSec.addEventListener(evName, function () {
+            lastSettingsEditAt = Date.now();
+          });
+        });
+      }
             setView(view);
       pullRemoteState(true);
     })();
