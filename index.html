@@ -130,6 +130,10 @@
 
     <!-- TEAMTELEFOON -->
     <section id="view-play" class="hidden max-w-md mx-auto card rounded-3xl p-6 space-y-4">
+      <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+        <span class="text-xs uppercase font-bold tracking-wider text-slate-400">Teamtelefoon</span>
+        <button type="button" id="btn-back-host" class="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 text-xs font-extrabold whitespace-nowrap">Teamleider</button>
+      </div>
       <div id="play-locked" class="space-y-3">
         <h1 class="text-xl font-black text-center">Team ontgrendelen</h1>
         <p id="play-status-msg" class="text-xs text-slate-400 text-center">Scan de QR-kaart van de spelleider en vul de 4-cijferige PIN in.</p>
@@ -700,7 +704,13 @@
         ['host', 'screen', 'play', 'settings'].forEach(function (v) {
           document.getElementById('view-' + v).classList.toggle('hidden', v !== view);
         });
-        document.querySelectorAll('.nav-btn[data-view]').forEach(function (b) {
+        var backHostBtn = document.getElementById('btn-back-host');
+      if (backHostBtn) {
+        backHostBtn.addEventListener('click', function () {
+          setView('host');
+        });
+      }
+      document.querySelectorAll('.nav-btn[data-view]').forEach(function (b) {
           var active = b.dataset.view === view;
           b.className = 'nav-btn px-3 py-2 rounded-xl text-sm font-bold ' + (active ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-200');
         });
