@@ -42,7 +42,7 @@
         <div class="flex items-center gap-2">
           <span class="font-black text-lg">Pubquiz Studio</span>
           <span id="badge-code" class="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-amber-400">QUIZ26</span>
-          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.13</span>
+          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.14</span>
           <span id="badge-title" class="text-xs text-slate-400 hidden sm:inline">· Pubquiz</span>
         </div>
         <div id="sync-label" class="text-xs text-amber-300">Sync: Lokaal (stel Apps Script URL in voor losse telefoons)</div>
@@ -404,6 +404,7 @@
           phase: 'lobby',
           qIndex: -1,
           questionStartedAt: 0,
+          resetEpoch: 0,
           revealedQuestions: {},
           settings: defaultSettings(),
           teams: {},
@@ -502,6 +503,12 @@
             merged[qid] = Object.assign({}, rem);
             return;
           }
+          if (loc.answer) {
+            if (rem.graded && !loc.graded) {
+              merged[qid] = Object.assign({}, loc, { graded: true, isCorrect: rem.isCorrect });
+            }
+            return;
+          }
           var locTs = Number(loc.submittedAt || 0);
           var remTs = Number(rem.submittedAt || 0);
           if (remTs > locTs) {
@@ -517,7 +524,20 @@
         var base = defaultState();
         var loc = Object.assign(base, localState || {});
         var rem = remoteState || {};
-        var useRemoteMeta = Number(rem.updatedAt || 0) >= Number(loc.updatedAt || 0);
+        var locEpoch = Number(loc.resetEpoch || 0);
+        var remEpoch = Number(rem.resetEpoch || 0);
+        var maxEpoch = Math.max(locEpoch, remEpoch);
+        var resetWinner = remEpoch > locEpoch ? 'remote' : (locEpoch > remEpoch ? 'local' : null);
+
+        var useRemoteMeta = resetWinner === 'remote'
+          ? true
+          : (resetWinner === 'local' ? false : (Number(rem.updatedAt || 0) >= Number(loc.updatedAt || 0)));
+
+        var mergedRevealed = resetWinner === 'remote'
+          ? Object.assign({}, rem.revealedQuestions || {})
+          : (resetWinner === 'local'
+            ? Object.assign({}, loc.revealedQuestions || {})
+            : Object.assign({}, loc.revealedQuestions || {}, rem.revealedQuestions || {}));
 
         var merged = {
           code: useRemoteMeta && rem.code ? rem.code : loc.code,
@@ -525,7 +545,8 @@
           phase: useRemoteMeta && rem.phase ? rem.phase : loc.phase,
           qIndex: useRemoteMeta && typeof rem.qIndex === 'number' ? rem.qIndex : loc.qIndex,
           questionStartedAt: (useRemoteMeta && typeof rem.questionStartedAt === 'number') ? rem.questionStartedAt : (loc.questionStartedAt || 0),
-          revealedQuestions: Object.assign({}, loc.revealedQuestions || {}, rem.revealedQuestions || {}),
+          resetEpoch: maxEpoch,
+          revealedQuestions: mergedRevealed,
           settings: Object.assign(defaultSettings(), loc.settings || {}, useRemoteMeta ? (rem.settings || {}) : {}),
           customQuestions: (Array.isArray(rem.customQuestions) && rem.customQuestions.length >= (Array.isArray(loc.customQuestions) ? loc.customQuestions.length : 0))
             ? rem.customQuestions
@@ -541,16 +562,19 @@
         Object.keys(allTeamIds).forEach(function (id) {
           var lt = (loc.teams && loc.teams[id]) || null;
           var rt = (rem.teams && rem.teams[id]) || null;
+          var lAns = (resetWinner === 'remote') ? {} : ((lt && lt.answers) || {});
+          var rAns = (resetWinner === 'local') ? {} : ((rt && rt.answers) || {});
           if (!lt) {
-            merged.teams[id] = Object.assign({}, rt, { answers: mergeAnswers({}, rt.answers) });
+            merged.teams[id] = Object.assign({}, rt, { answers: mergeAnswers({}, rAns), score: 0 });
           } else if (!rt) {
-            merged.teams[id] = Object.assign({}, lt, { answers: mergeAnswers(lt.answers, {}) });
+            merged.teams[id] = Object.assign({}, lt, { answers: mergeAnswers(lAns, {}), score: 0 });
           } else {
             merged.teams[id] = Object.assign({}, lt, rt, {
               name: rt.name || lt.name,
               pin: rt.pin || lt.pin,
               members: (rt.members && rt.members.length) ? rt.members : (lt.members || []),
-              answers: mergeAnswers(lt.answers, rt.answers)
+              answers: mergeAnswers(lAns, rAns),
+              score: 0
             });
           }
         });
@@ -776,7 +800,7 @@
         renderCategoryCheckboxes();
 
         var q = (state.qIndex >= 0 && state.qIndex < questions.length) ? questions[state.qIndex] : null;
-        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.13';
+        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.14';
         var hostTimerEl = document.getElementById('host-timer');
         var hostRem = getRemainingSeconds(state);
         if (hostTimerEl) {
@@ -896,18 +920,25 @@
             }
             var timeExpired = Boolean(cfg.timerActive && state.phase === 'question' && remSec !== null && remSec <= 0);
             var lockedByTime = timeExpired && !existingAns;
+            var alreadyAnswered = Boolean(existingAns && existingAns.answer);
             document.getElementById('play-controls').innerHTML = q.options.map(function (o, i) {
               var l = 'ABCD'[i];
               var picked = existingAns && existingAns.answer === l;
-              var disabledAttr = (state.phase !== 'question' || timeExpired) ? ' disabled' : '';
+              var locked = alreadyAnswered || timeExpired || state.phase !== 'question';
+              var disabledAttr = locked ? ' disabled' : '';
               var cls = picked
-                ? 'bg-amber-500 text-slate-950 font-black border-amber-400'
-                : (timeExpired ? 'bg-slate-900/60 border-slate-800 text-slate-500 font-bold cursor-not-allowed' : 'bg-slate-900 border-slate-700 font-bold');
+                ? 'bg-amber-500 text-slate-950 font-black border-amber-400 cursor-not-allowed'
+                : (locked ? 'bg-slate-900/60 border-slate-800 text-slate-500 font-bold cursor-not-allowed' : 'bg-slate-900 border-slate-700 font-bold');
               return '<button type="button" data-ans="' + l + '" class="ans-btn w-full text-left p-3 rounded-xl border ' + cls + '"' + disabledAttr + '>' + l + '. ' + o + '</button>';
             }).join('');
             document.querySelectorAll('.ans-btn').forEach(function (b) {
               b.addEventListener('click', function () {
                 if (state.phase !== 'question') return;
+                if (playTeam.answers && playTeam.answers[q.id] && playTeam.answers[q.id].answer) {
+                  showToast('Je hebt al antwoord gegeven op deze vraag.', 'error');
+                  render();
+                  return;
+                }
                 var nowRem = getRemainingSeconds(state);
                 if (cfg.timerActive && nowRem !== null && nowRem <= 0) {
                   showToast('Tijd is om — antwoord niet meer mogelijk.', 'error');
@@ -957,7 +988,7 @@
               }
             } else {
               fbEl.className = 'text-sm text-emerald-300 font-semibold';
-              fbText = existingAns ? 'Antwoord ' + existingAns.answer + ' opgeslagen' : 'Kies A, B, C of D';
+              fbText = existingAns ? 'Antwoord ' + existingAns.answer + ' definitief opgeslagen (niet meer aanpasbaar)' : 'Kies A, B, C of D';
             }
             fbEl.textContent = fbText;
           }
@@ -1090,11 +1121,23 @@
       document.getElementById('btn-reset-quiz').addEventListener('click', function () {
         state.phase = 'lobby';
         state.qIndex = -1;
+        state.questionStartedAt = 0;
+        state.resetEpoch = Number(state.resetEpoch || 0) + 1;
         state.revealedQuestions = {};
         Object.keys(state.teams || {}).forEach(function (tid) {
           state.teams[tid].answers = {};
           state.teams[tid].score = 0;
         });
+        try { localStorage.setItem(stateKey(), JSON.stringify(state)); } catch (_) {}
+        if (channel) channel.postMessage({ type: 'STATE', state: state });
+        var scriptUrl = getScriptUrl();
+        if (scriptUrl) {
+          fetch(scriptUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'resetScores', game: gameCode, state: state })
+          }).catch(function () {});
+        }
         saveState();
         showToast('Scores en antwoorden gereset.', 'success');
       });
