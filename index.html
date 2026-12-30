@@ -42,7 +42,7 @@
         <div class="flex items-center gap-2">
           <span class="font-black text-lg">Pubquiz Studio</span>
           <span id="badge-code" class="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-amber-400">QUIZ26</span>
-          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.22</span>
+          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.23</span>
           <span id="badge-title" class="text-xs text-slate-400 hidden sm:inline">· Pubquiz</span>
         </div>
         <div id="sync-label" class="text-xs text-amber-300">Sync: Lokaal (stel Apps Script URL in voor losse telefoons)</div>
@@ -613,9 +613,9 @@
             : (resetWinner === 'local'
               ? Object.assign({}, loc.usedQuestions || {})
               : Object.assign({}, loc.usedQuestions || {}, rem.usedQuestions || {})),
-          questionOrder: (Array.isArray(rem.questionOrder) && rem.questionOrder.length >= (Array.isArray(loc.questionOrder) ? loc.questionOrder.length : 0))
+          questionOrder: (Array.isArray(rem.questionOrder) && rem.questionOrder.length && (useRemoteMeta || !Array.isArray(loc.questionOrder) || !loc.questionOrder.length))
             ? rem.questionOrder.slice()
-            : (Array.isArray(loc.questionOrder) ? loc.questionOrder.slice() : []),
+            : (Array.isArray(loc.questionOrder) && loc.questionOrder.length ? loc.questionOrder.slice() : (Array.isArray(rem.questionOrder) ? rem.questionOrder.slice() : [])),
           settings: Object.assign(defaultSettings(), loc.settings || {}, rem.settings || {}, useRemoteMeta ? (rem.settings || {}) : {}),
           customQuestions: (Array.isArray(rem.customQuestions) && rem.customQuestions.length >= (Array.isArray(loc.customQuestions) ? loc.customQuestions.length : 0))
             ? rem.customQuestions
@@ -711,6 +711,12 @@
                 if ((!Array.isArray(state.customQuestions) || !state.customQuestions.length) && Array.isArray(prevCustom) && prevCustom.length) {
                   state.customQuestions = prevCustom;
                 }
+                if (view === 'play' && d.state && Array.isArray(d.state.questionOrder) && d.state.questionOrder.length) {
+                  state.questionOrder = d.state.questionOrder.slice();
+                  if (typeof d.state.qIndex === 'number') state.qIndex = d.state.qIndex;
+                  if (d.state.phase) state.phase = d.state.phase;
+                  if (typeof d.state.questionStartedAt === 'number') state.questionStartedAt = d.state.questionStartedAt;
+                }
                 try { localStorage.setItem(stateKey(), JSON.stringify(state)); } catch (_) {}
               }
               setStatus('Verbonden', 'Apps Script OK (' + new Date().toLocaleTimeString('nl-NL') + ')');
@@ -737,7 +743,16 @@
           fetch(scriptUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action: 'pushState', game: gameCode, state: state })
+            body: (function () {
+              var payloadState = state;
+              try {
+                var serialized = JSON.stringify(state);
+                if (serialized.length > 180000 && Array.isArray(state.customQuestions) && state.customQuestions.length) {
+                  payloadState = Object.assign({}, state, { customQuestions: state.customQuestions.slice(0, 25) });
+                }
+              } catch (_) {}
+              return JSON.stringify({ action: 'pushState', game: gameCode, state: payloadState });
+            })()
           })
             .then(function (r) { return r.text(); })
             .then(function (txt) {
@@ -891,7 +906,7 @@
         }
 
         var q = (state.qIndex >= 0 && state.qIndex < questions.length) ? questions[state.qIndex] : null;
-        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.22';
+        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.23';
         var hostTimerEl = document.getElementById('host-timer');
         var hostRem = getRemainingSeconds(state);
         if (hostTimerEl) {
