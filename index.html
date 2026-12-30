@@ -42,7 +42,7 @@
         <div class="flex items-center gap-2">
           <span class="font-black text-lg">Pubquiz Studio</span>
           <span id="badge-code" class="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-amber-400">QUIZ26</span>
-          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.24</span>
+          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.25</span>
           <span id="badge-title" class="text-xs text-slate-400 hidden sm:inline">· Pubquiz</span>
         </div>
         <div id="sync-label" class="text-xs text-amber-300">Sync: Lokaal (stel Apps Script URL in voor losse telefoons)</div>
@@ -70,6 +70,7 @@
           <button type="button" id="btn-demo" class="px-3 py-2 rounded-xl bg-indigo-600 text-sm font-bold whitespace-nowrap">Demo laden</button>
           <button type="button" id="btn-start" class="px-3 py-2 rounded-xl bg-emerald-500 text-slate-950 text-sm font-extrabold whitespace-nowrap">Start quiz</button>
           <button type="button" id="btn-next" class="px-3 py-2 rounded-xl bg-sky-500 text-slate-950 text-sm font-extrabold whitespace-nowrap">Volgende vraag</button>
+          <button type="button" id="btn-next-round" class="hidden px-3 py-2 rounded-xl bg-teal-400 text-slate-950 text-sm font-extrabold whitespace-nowrap">Start volgende ronde</button>
           <button type="button" id="btn-reveal" class="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-sm font-extrabold whitespace-nowrap">Antwoord tonen</button>
           <button type="button" id="btn-round-review" class="px-3 py-2 rounded-xl bg-fuchsia-600 text-white text-sm font-bold whitespace-nowrap">Ronde-overzicht</button>
           <button type="button" id="btn-print-all" class="px-3 py-2 rounded-xl bg-slate-700 text-sm font-bold whitespace-nowrap">Print A4-kaarten</button>
@@ -438,6 +439,7 @@
           questionStartedAt: 0,
           resetEpoch: 0,
           lastCompletedRound: 0,
+          activeRound: 1,
           revealedQuestions: {},
           usedQuestions: {},
           questionOrder: [],
@@ -699,6 +701,7 @@
           questionStartedAt: (useRemoteMeta && typeof rem.questionStartedAt === 'number') ? rem.questionStartedAt : (loc.questionStartedAt || 0),
           resetEpoch: maxEpoch,
           lastCompletedRound: Math.max(Number(loc.lastCompletedRound || 0), Number(rem.lastCompletedRound || 0)),
+          activeRound: (useRemoteMeta && rem.activeRound) ? Number(rem.activeRound) : Number(loc.activeRound || 1),
           revealedQuestions: mergedRevealed,
           usedQuestions: resetWinner === 'remote'
             ? Object.assign({}, rem.usedQuestions || {})
@@ -1001,7 +1004,14 @@
         }
 
         var q = (state.qIndex >= 0 && state.qIndex < questions.length) ? questions[state.qIndex] : null;
-        var rcSt = getRoundConfig(state); var curRnd = state.qIndex >= 0 ? getRoundNumberForIndex(state.qIndex, state) : (state.lastCompletedRound || 1); document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Ronde ' + curRnd + '/' + rcSt.roundCount + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.24';
+        var rcSt = getRoundConfig(state);
+        var curRnd = state.qIndex >= 0 ? getRoundNumberForIndex(state.qIndex, state) : (state.lastCompletedRound || 1);
+        var nextRoundBtn = document.getElementById('btn-next-round');
+        if (nextRoundBtn) {
+          var showNextRound = (state.phase === 'round_break') && (curRnd < rcSt.roundCount);
+          nextRoundBtn.classList.toggle('hidden', !showNextRound);
+        }
+        document.getElementById('host-status').textContent = (state.phase === 'round_break' ? 'PAUZE NA RONDE' : state.phase.toUpperCase()) + ' · Ronde ' + curRnd + '/' + rcSt.roundCount + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.25';
         var hostTimerEl = document.getElementById('host-timer');
         var hostRem = getRemainingSeconds(state);
         if (hostTimerEl) {
@@ -1064,7 +1074,7 @@
         document.getElementById('screen-meta').textContent = q
           ? q.category + ' · Vraag ' + (state.qIndex + 1) + ' van ' + questions.length
           : 'Lobby · Code ' + gameCode;
-        document.getElementById('screen-question').textContent = q ? q.text : 'Scan je team-QR en wacht op de spelleider';
+        document.getElementById('screen-question').textContent = state.phase === 'round_break' ? ('Ronde ' + (state.lastCompletedRound || curRnd) + ' afgerond — pauze tot de volgende ronde') : (q ? q.text : 'Scan je team-QR en wacht op de spelleider');
         document.getElementById('screen-options').innerHTML = q
           ? q.options.map(function (o, i) {
               var l = 'ABCD'[i];
@@ -1103,8 +1113,8 @@
           document.getElementById('play-team-name').textContent = playTeam.name;
           recalculateScores(state);
           document.getElementById('play-score').textContent = Math.max(0, Number(playTeam.score || 0)) + ' pt';
-          if (!q || state.phase === 'lobby') {
-            document.getElementById('play-question').textContent = 'Wachten op de spelleider...';
+          if (!q || state.phase === 'lobby' || state.phase === 'round_break') {
+            document.getElementById('play-question').textContent = state.phase === 'round_break' ? ('Ronde ' + (state.lastCompletedRound || 1) + ' is klaar — even pauze.') : 'Wachten op de spelleider...';
             document.getElementById('play-controls').innerHTML = '';
             document.getElementById('play-feedback').textContent = '';
           } else {
@@ -1396,6 +1406,16 @@
         showToast('Demoteams geladen.', 'success');
       });
 
+      function pauseAfterRound(roundNum, questionsAll) {
+        gradeQuestions(questionsAll || []);
+        state.lastCompletedRound = roundNum;
+        state.activeRound = roundNum;
+        state.phase = 'round_break';
+        state.questionStartedAt = 0;
+        saveState();
+        showToast('Ronde ' + roundNum + ' afgerond — klik op "Start volgende ronde".', 'success');
+      }
+
       function gradeQuestions(qList) {
         state.revealedQuestions = state.revealedQuestions || {};
         var count = 0;
@@ -1413,6 +1433,7 @@
         state.questionOrder = [];
         var questions = ensureQuestionOrder(state);
         state.questionOrder = questions.map(function (item) { return item.id; });
+        state.activeRound = 1;
         state.qIndex = 0;
         state.phase = 'question';
         state.questionStartedAt = Date.now();
@@ -1427,28 +1448,46 @@
         }
         var rcStep = getRoundConfig(state);
         var prevRound = getRoundNumberForIndex(state.qIndex, state);
+        var roundEndIdx = Math.min(questions.length, prevRound * rcStep.questionsPerRound) - 1;
+        if (state.qIndex >= roundEndIdx) {
+          var rStart = (prevRound - 1) * rcStep.questionsPerRound;
+          gradeQuestions(questions.slice(rStart, roundEndIdx + 1));
+          state.lastCompletedRound = prevRound;
+          state.activeRound = prevRound;
+          state.phase = (prevRound < rcStep.roundCount) ? 'round_break' : 'lobby';
+          if (state.phase === 'lobby') state.qIndex = -1;
+          state.questionStartedAt = 0;
+          saveState();
+          showToast(state.phase === 'round_break' ? ('Ronde ' + prevRound + ' klaar — start volgende ronde met de knop.') : 'Alle ronden afgerond!', 'success');
+          return;
+        }
         if (state.qIndex + 1 < questions.length) {
           state.qIndex += 1;
-          var nextRound = getRoundNumberForIndex(state.qIndex, state);
-          if (nextRound > prevRound) state.lastCompletedRound = prevRound;
           state.phase = 'question';
           state.questionStartedAt = Date.now();
           if (questions[state.qIndex]) markQuestionUsed(questions[state.qIndex].id);
           saveState();
           showToast('Vorige vraag verwerkt en scores bijgewerkt.', 'success');
         } else {
-          // Einde ronde: reken alle overige vragen in de ronde automatisch mee
-          gradeQuestions(questions);
-          var rcEnd = getRoundConfig(state);
-          state.lastCompletedRound = rcEnd.roundCount;
-          state.phase = 'lobby';
-          state.qIndex = -1;
-          state.questionStartedAt = 0;
-          saveState();
-          showToast('Einde ronde: alle scores automatisch berekend!', 'success');
+          pauseAfterRound(prevRound, questions);
         }
       });
-      document.getElementById('btn-reveal').addEventListener('click', function () {
+      document.getElementById('btn-next-round').addEventListener('click', function () {
+        var rcNR = getRoundConfig(state);
+        var questionsNR = getActiveQuestions(state);
+        var nextR = Math.min(rcNR.roundCount, Number(state.activeRound || state.lastCompletedRound || 1) + 1);
+        var startIdxNR = (nextR - 1) * rcNR.questionsPerRound;
+        if (startIdxNR < questionsNR.length) {
+          state.activeRound = nextR;
+          state.qIndex = startIdxNR;
+          state.phase = 'question';
+          state.questionStartedAt = Date.now();
+          if (questionsNR[startIdxNR]) markQuestionUsed(questionsNR[startIdxNR].id);
+          saveState();
+          showToast('Ronde ' + nextR + ' gestart!', 'success');
+        }
+      });
+            document.getElementById('btn-reveal').addEventListener('click', function () {
         var questions = getActiveQuestions(state);
         var q = (state.qIndex >= 0 && state.qIndex < questions.length) ? questions[state.qIndex] : null;
         if (!q) return;
@@ -1500,7 +1539,20 @@
             if (lastAutoAdvancedQ !== guardKey) {
               lastAutoAdvancedQ = guardKey;
               gradeQuestions([curQ]);
-              if (state.qIndex + 1 < questionsNow.length) {
+              var rcA = getRoundConfig(state);
+              var rNumA = getRoundNumberForIndex(state.qIndex, state);
+              var rEndIdxA = Math.min(questionsNow.length, rNumA * rcA.questionsPerRound) - 1;
+              if (state.qIndex >= rEndIdxA) {
+                var rStartA2 = (rNumA - 1) * rcA.questionsPerRound;
+                gradeQuestions(questionsNow.slice(rStartA2, rEndIdxA + 1));
+                state.lastCompletedRound = rNumA;
+                state.activeRound = rNumA;
+                state.phase = (rNumA < rcA.roundCount) ? 'round_break' : 'lobby';
+                if (state.phase === 'lobby') state.qIndex = -1;
+                state.questionStartedAt = 0;
+                saveState();
+                showToast(state.phase === 'round_break' ? ('Ronde ' + rNumA + ' klaar — start volgende ronde met de knop.') : 'Alle ronden afgerond!', 'success');
+              } else if (state.qIndex + 1 < questionsNow.length) {
                 state.qIndex += 1;
                 state.phase = 'question';
                 state.questionStartedAt = Date.now();
