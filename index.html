@@ -42,7 +42,7 @@
         <div class="flex items-center gap-2">
           <span class="font-black text-lg">Pubquiz Studio</span>
           <span id="badge-code" class="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-amber-400">QUIZ26</span>
-          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.23</span>
+          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.24</span>
           <span id="badge-title" class="text-xs text-slate-400 hidden sm:inline">· Pubquiz</span>
         </div>
         <div id="sync-label" class="text-xs text-amber-300">Sync: Lokaal (stel Apps Script URL in voor losse telefoons)</div>
@@ -71,8 +71,25 @@
           <button type="button" id="btn-start" class="px-3 py-2 rounded-xl bg-emerald-500 text-slate-950 text-sm font-extrabold whitespace-nowrap">Start quiz</button>
           <button type="button" id="btn-next" class="px-3 py-2 rounded-xl bg-sky-500 text-slate-950 text-sm font-extrabold whitespace-nowrap">Volgende vraag</button>
           <button type="button" id="btn-reveal" class="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-sm font-extrabold whitespace-nowrap">Antwoord tonen</button>
+          <button type="button" id="btn-round-review" class="px-3 py-2 rounded-xl bg-fuchsia-600 text-white text-sm font-bold whitespace-nowrap">Ronde-overzicht</button>
           <button type="button" id="btn-print-all" class="px-3 py-2 rounded-xl bg-slate-700 text-sm font-bold whitespace-nowrap">Print A4-kaarten</button>
         </div>
+      </div>
+
+      <!-- Ronde-overzicht: antwoorden laatste ronde + gegeven antwoorden per team -->
+      <div id="round-review-panel" class="hidden card rounded-2xl p-4 space-y-3 border border-fuchsia-500/40">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-extrabold text-fuchsia-300">Ronde-overzicht &amp; Antwoorden per team</h2>
+            <p id="round-review-sub" class="text-xs text-slate-400">Laatste ronde en ingevulde antwoorden per team.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <select id="round-review-select" class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs font-bold"></select>
+            <button type="button" id="btn-close-round-review" class="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-bold">Sluiten</button>
+          </div>
+        </div>
+        <div id="round-review-answers" class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs"></div>
+        <div id="round-review-teams" class="space-y-2 pt-2 border-t border-slate-800"></div>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
@@ -183,9 +200,15 @@
             <input id="cfg-code" type="text" maxlength="10" placeholder="QUIZ26" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono uppercase" />
           </div>
           <div>
-            <label class="block text-xs font-bold text-slate-300 mb-1">Aantal vragen (actieve set)</label>
-            <input id="cfg-question-count" type="number" min="1" max="50" value="10" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono" />
-            <div id="cfg-bank-info" class="text-[11px] text-slate-400 mt-1">Beschikbaar in bank: 12 vragen</div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Aantal ronden</label>
+            <input id="cfg-round-count" type="number" min="1" max="20" value="3" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono" />
+            <div class="text-[11px] text-slate-400 mt-1">Meerdere ronden per quiz</div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Vragen per ronde</label>
+            <input id="cfg-questions-per-round" type="number" min="1" max="100" value="10" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono" />
+            <div id="cfg-bank-info" class="text-[11px] text-slate-400 mt-1">Totaal: 30 vragen</div>
+            <input id="cfg-question-count" type="hidden" value="30" />
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-300 mb-1">Moeilijkheidsgraad</label>
@@ -392,7 +415,9 @@
       function defaultSettings() {
         return {
           title: 'Pubquiz Studio',
-          questionCount: 10,
+          roundCount: 3,
+          questionsPerRound: 10,
+          questionCount: 30,
           difficulty: 'Gemengd',
           timeLimit: 30,
           pointsPerQuestion: 100,
@@ -412,6 +437,7 @@
           qIndex: -1,
           questionStartedAt: 0,
           resetEpoch: 0,
+          lastCompletedRound: 0,
           revealedQuestions: {},
           usedQuestions: {},
           questionOrder: [],
@@ -504,6 +530,71 @@
         if (!qid) return;
         state.usedQuestions = state.usedQuestions || {};
         state.usedQuestions[qid] = true;
+      }
+
+      function getRoundConfig(targetState) {
+        var cfg = Object.assign(defaultSettings(), (targetState && targetState.settings) || {});
+        var rounds = Math.max(1, Math.min(20, Number(cfg.roundCount) || 1));
+        var perRound = Math.max(1, Math.min(100, Number(cfg.questionsPerRound) || Math.max(1, Math.round((Number(cfg.questionCount) || 10) / rounds))));
+        return { roundCount: rounds, questionsPerRound: perRound, total: Math.min(MAX_QUESTIONS, rounds * perRound) };
+      }
+
+      function getRoundNumberForIndex(qIdx, targetState) {
+        var rc = getRoundConfig(targetState);
+        if (qIdx < 0) return 1;
+        return Math.min(rc.roundCount, Math.floor(qIdx / rc.questionsPerRound) + 1);
+      }
+
+      function renderRoundReview(targetRound) {
+        var panel = document.getElementById('round-review-panel');
+        if (!panel || panel.classList.contains('hidden')) return;
+        var rc = getRoundConfig(state);
+        var questions = getActiveQuestions(state);
+        var defaultRound = Number(state.lastCompletedRound || 0) || getRoundNumberForIndex(Math.max(0, state.qIndex), state);
+        var roundNum = Math.max(1, Math.min(rc.roundCount, Number(targetRound || document.getElementById('round-review-select').value || defaultRound || 1)));
+
+        var selEl = document.getElementById('round-review-select');
+        if (selEl) {
+          var optsHtml = '';
+          for (var r = 1; r <= rc.roundCount; r++) {
+            optsHtml += '<option value="' + r + '"' + (r === roundNum ? ' selected' : '') + '>Ronde ' + r + '</option>';
+          }
+          selEl.innerHTML = optsHtml;
+        }
+
+        var startIdx = (roundNum - 1) * rc.questionsPerRound;
+        var endIdx = Math.min(questions.length, startIdx + rc.questionsPerRound);
+        var roundQs = questions.slice(startIdx, endIdx);
+
+        document.getElementById('round-review-sub').textContent =
+          'Ronde ' + roundNum + ' van ' + rc.roundCount + ' · ' + roundQs.length + ' vragen (laatst afgeronde ronde: ' + (state.lastCompletedRound || '-') + ')';
+
+        var ansBox = document.getElementById('round-review-answers');
+        ansBox.innerHTML = roundQs.map(function (rq, idx) {
+          var optIdx = 'ABCD'.indexOf(String(rq.correct || 'A').toUpperCase());
+          var ansText = (optIdx >= 0 && rq.options && rq.options[optIdx]) ? rq.options[optIdx] : '';
+          return '<div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5">' +
+            '<div class="text-slate-400 font-mono">Vraag ' + (startIdx + idx + 1) + ' · Juist: <strong class="text-emerald-400">' + rq.correct + '</strong></div>' +
+            '<div class="font-bold text-slate-100 mt-0.5">' + rq.text + '</div>' +
+            (ansText ? '<div class="text-emerald-300 mt-0.5">Antwoord: ' + ansText + '</div>' : '') +
+            '</div>';
+        }).join('') || '<div class="text-slate-400">Geen vragen in deze ronde.</div>';
+
+        var teams = Object.values(state.teams || {});
+        var teamsBox = document.getElementById('round-review-teams');
+        teamsBox.innerHTML = teams.map(function (t) {
+          var pills = roundQs.map(function (rq, idx) {
+            var sub = t.answers && t.answers[rq.id];
+            if (!sub || !sub.answer) {
+              return '<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-mono">V' + (startIdx + idx + 1) + ': -</span>';
+            }
+            var ok = String(sub.answer).toUpperCase() === String(rq.correct).toUpperCase();
+            return '<span class="px-2 py-0.5 rounded font-mono ' + (ok ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-rose-500/20 text-rose-300 border border-rose-500/40') + '">V' + (startIdx + idx + 1) + ': ' + sub.answer + '</span>';
+          }).join(' ');
+          return '<div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 space-y-1.5">' +
+            '<div class="flex items-center justify-between"><strong class="text-sm">' + t.name + '</strong><span class="text-xs font-bold text-amber-400">' + (t.score || 0) + ' pt</span></div>' +
+            '<div class="flex flex-wrap gap-1.5">' + pills + '</div></div>';
+        }).join('') || '<div class="text-slate-400">Nog geen teams.</div>';
       }
 
       function getActiveQuestions(targetState) {
@@ -607,6 +698,7 @@
           qIndex: useRemoteMeta && typeof rem.qIndex === 'number' ? rem.qIndex : loc.qIndex,
           questionStartedAt: (useRemoteMeta && typeof rem.questionStartedAt === 'number') ? rem.questionStartedAt : (loc.questionStartedAt || 0),
           resetEpoch: maxEpoch,
+          lastCompletedRound: Math.max(Number(loc.lastCompletedRound || 0), Number(rem.lastCompletedRound || 0)),
           revealedQuestions: mergedRevealed,
           usedQuestions: resetWinner === 'remote'
             ? Object.assign({}, rem.usedQuestions || {})
@@ -863,10 +955,13 @@
           document.getElementById('cfg-code').value = gameCode;
           document.getElementById('cfg-title').value = cfg.title || '';
 
+          var rcNow = getRoundConfig(state);
+          var rInput = document.getElementById('cfg-round-count');
+          var qprInput = document.getElementById('cfg-questions-per-round');
           var countInput = document.getElementById('cfg-question-count');
-          if (document.activeElement !== countInput) {
-            countInput.value = cfg.questionCount || 10;
-          }
+          if (rInput && document.activeElement !== rInput) rInput.value = rcNow.roundCount;
+          if (qprInput && document.activeElement !== qprInput) qprInput.value = rcNow.questionsPerRound;
+          if (countInput) countInput.value = rcNow.total;
         }
         var bankInfo = document.getElementById('cfg-bank-info');
         var importedPool = (Array.isArray(state.customQuestions) && state.customQuestions.length)
@@ -876,7 +971,7 @@
         if (countEl) countEl.textContent = 'Geïmporteerde vragen: ' + importedPool.length;
         if (bankInfo) {
           if (importedPool.length) {
-            bankInfo.textContent = 'Actieve import: ' + importedPool.length + ' vragen · Set: ' + questions.length + ' rondes';
+            var rcInfo = getRoundConfig(state); bankInfo.textContent = rcInfo.roundCount + ' ronden × ' + rcInfo.questionsPerRound + ' vragen (import: ' + importedPool.length + ')';
           } else {
             var extraNote = Number(cfg.questionCount) > filteredBank.length
               ? ' (herhaalt vragen uit bank voor ' + questions.length + ' rondes)'
@@ -906,7 +1001,7 @@
         }
 
         var q = (state.qIndex >= 0 && state.qIndex < questions.length) ? questions[state.qIndex] : null;
-        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.23';
+        var rcSt = getRoundConfig(state); var curRnd = state.qIndex >= 0 ? getRoundNumberForIndex(state.qIndex, state) : (state.lastCompletedRound || 1); document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Ronde ' + curRnd + '/' + rcSt.roundCount + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.24';
         var hostTimerEl = document.getElementById('host-timer');
         var hostRem = getRemainingSeconds(state);
         if (hostTimerEl) {
@@ -1117,6 +1212,7 @@
         printTeams.forEach(function (t, i) {
           renderQr(document.getElementById('pqr-' + i), buildTeamUrl(t), 115);
         });
+        renderRoundReview();
       }
 
       function runScriptTest(sourceInputId) {
@@ -1202,10 +1298,15 @@
           .map(function (cb) { return cb.dataset.cat; });
         if (!selectedCats.length) selectedCats = CATEGORIES.slice();
 
-        var desiredCount = Math.max(1, Math.min(MAX_QUESTIONS, Number(document.getElementById('cfg-question-count').value) || 10));
+        var rCount = Math.max(1, Math.min(20, Number(document.getElementById('cfg-round-count').value) || 3));
+        var qPerRound = Math.max(1, Math.min(100, Number(document.getElementById('cfg-questions-per-round').value) || 10));
+        var desiredCount = Math.max(1, Math.min(MAX_QUESTIONS, rCount * qPerRound));
+        document.getElementById('cfg-question-count').value = desiredCount;
 
         state.settings = {
           title: (document.getElementById('cfg-title').value || 'Pubquiz Studio').trim(),
+          roundCount: rCount,
+          questionsPerRound: qPerRound,
           questionCount: desiredCount,
           difficulty: document.getElementById('cfg-difficulty').value || 'Gemiddeld',
           timeLimit: Math.max(5, Number(document.getElementById('cfg-time-limit').value) || 30),
@@ -1324,8 +1425,12 @@
         if (currentQ) {
           gradeQuestions([currentQ]);
         }
+        var rcStep = getRoundConfig(state);
+        var prevRound = getRoundNumberForIndex(state.qIndex, state);
         if (state.qIndex + 1 < questions.length) {
           state.qIndex += 1;
+          var nextRound = getRoundNumberForIndex(state.qIndex, state);
+          if (nextRound > prevRound) state.lastCompletedRound = prevRound;
           state.phase = 'question';
           state.questionStartedAt = Date.now();
           if (questions[state.qIndex]) markQuestionUsed(questions[state.qIndex].id);
@@ -1334,6 +1439,8 @@
         } else {
           // Einde ronde: reken alle overige vragen in de ronde automatisch mee
           gradeQuestions(questions);
+          var rcEnd = getRoundConfig(state);
+          state.lastCompletedRound = rcEnd.roundCount;
           state.phase = 'lobby';
           state.qIndex = -1;
           state.questionStartedAt = 0;
@@ -1351,6 +1458,17 @@
         showToast('Antwoord ' + q.correct + ' onthuld en scores herberekend.', 'success');
       });
 
+      document.getElementById('btn-round-review').addEventListener('click', function () {
+        var panel = document.getElementById('round-review-panel');
+        panel.classList.toggle('hidden');
+        renderRoundReview(state.lastCompletedRound || 1);
+      });
+      document.getElementById('btn-close-round-review').addEventListener('click', function () {
+        document.getElementById('round-review-panel').classList.add('hidden');
+      });
+      document.getElementById('round-review-select').addEventListener('change', function (e) {
+        renderRoundReview(Number(e.target.value || 1));
+      });
       document.getElementById('btn-print-all').addEventListener('click', function () { printOnlyTeamId = ''; render(); setTimeout(function () { window.print(); }, 150); });
       document.getElementById('btn-print-one').addEventListener('click', function () { printOnlyTeamId = selectedTeamId; render(); setTimeout(function () { window.print(); }, 150); });
       document.getElementById('btn-copy-one').addEventListener('click', function () {
