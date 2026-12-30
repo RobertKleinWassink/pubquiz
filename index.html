@@ -56,18 +56,21 @@
 
     <!-- SPELLEIDER -->
     <section id="view-host" class="space-y-5">
-      <div class="card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div id="host-status" class="text-xs uppercase font-bold text-amber-400">LOBBY · Vraag 0/0</div>
-          <div id="host-question" class="text-lg font-extrabold mt-0.5">Nog geen actieve vraag</div>
-          <div id="host-meta" class="text-xs text-slate-400 mt-0.5">Categorie: Gemengd · Moeilijkheid: Gemiddeld · Punten: 100</div>
+      <div class="card rounded-2xl p-4 flex flex-col xl:flex-row xl:items-start justify-between gap-4">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-3">
+            <div id="host-status" class="text-xs uppercase font-bold text-amber-400">LOBBY · Vraag 0/0</div>
+            <div id="host-timer" class="text-xs font-mono font-bold px-2 py-0.5 rounded bg-slate-800 text-sky-300 hidden">30s</div>
+          </div>
+          <div id="host-question" class="text-lg font-extrabold mt-0.5 line-clamp-2 min-h-[3.5rem]">Nog geen actieve vraag</div>
+          <div id="host-meta" class="text-xs text-slate-400 mt-0.5 truncate">Categorie: Gemengd · Moeilijkheid: Gemiddeld · Punten: 100</div>
         </div>
-        <div class="flex flex-wrap gap-2">
-          <button type="button" id="btn-demo" class="px-3 py-2 rounded-xl bg-indigo-600 text-sm font-bold">Demo laden</button>
-          <button type="button" id="btn-start" class="px-3 py-2 rounded-xl bg-emerald-500 text-slate-950 text-sm font-extrabold">Start quiz</button>
-          <button type="button" id="btn-next" class="px-3 py-2 rounded-xl bg-sky-500 text-slate-950 text-sm font-extrabold">Volgende vraag</button>
-          <button type="button" id="btn-reveal" class="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-sm font-extrabold">Antwoord tonen</button>
-          <button type="button" id="btn-print-all" class="px-3 py-2 rounded-xl bg-slate-700 text-sm font-bold">Print A4-kaarten</button>
+        <div id="host-actions" class="flex flex-wrap gap-2 shrink-0 xl:w-[540px] xl:justify-end">
+          <button type="button" id="btn-demo" class="px-3 py-2 rounded-xl bg-indigo-600 text-sm font-bold whitespace-nowrap">Demo laden</button>
+          <button type="button" id="btn-start" class="px-3 py-2 rounded-xl bg-emerald-500 text-slate-950 text-sm font-extrabold whitespace-nowrap">Start quiz</button>
+          <button type="button" id="btn-next" class="px-3 py-2 rounded-xl bg-sky-500 text-slate-950 text-sm font-extrabold whitespace-nowrap">Volgende vraag</button>
+          <button type="button" id="btn-reveal" class="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-sm font-extrabold whitespace-nowrap">Antwoord tonen</button>
+          <button type="button" id="btn-print-all" class="px-3 py-2 rounded-xl bg-slate-700 text-sm font-bold whitespace-nowrap">Print A4-kaarten</button>
         </div>
       </div>
 
@@ -135,9 +138,12 @@
         <button type="button" id="btn-unlock" class="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 font-black">Starten</button>
       </div>
       <div id="play-stage" class="hidden space-y-4">
-        <div class="flex items-center justify-between text-sm">
+        <div class="flex items-center justify-between text-sm gap-2">
           <strong id="play-team-name" class="text-amber-400"></strong>
-          <span id="play-score" class="font-mono font-bold">0 pt</span>
+          <div class="flex items-center gap-2">
+            <span id="play-timer" class="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-sky-300 hidden">30s</span>
+            <span id="play-score" class="font-mono font-bold">0 pt</span>
+          </div>
         </div>
         <div id="play-question" class="text-lg font-extrabold"></div>
         <div id="play-controls" class="space-y-2"></div>
@@ -392,11 +398,26 @@
           baseUrl: 'https://robertkleinwassink.github.io/pubquiz/',
           phase: 'lobby',
           qIndex: -1,
+          questionStartedAt: 0,
           revealedQuestions: {},
           settings: defaultSettings(),
           teams: {},
           updatedAt: Date.now()
         };
+      }
+
+      function getRemainingSeconds(targetState) {
+        var cfg = Object.assign(defaultSettings(), (targetState && targetState.settings) || {});
+        if (!cfg.timerActive || targetState.phase !== 'question' || !targetState.questionStartedAt) return null;
+        var limit = Math.max(5, Number(cfg.timeLimit) || 30);
+        var elapsed = Math.floor((Date.now() - Number(targetState.questionStartedAt)) / 1000);
+        return Math.max(0, limit - elapsed);
+      }
+
+      function isQuestionTimedOut(targetState, qid) {
+        var rem = getRemainingSeconds(targetState);
+        if (rem === null) return false;
+        return rem <= 0;
       }
 
       function getFilteredBank(targetState) {
@@ -493,6 +514,7 @@
           baseUrl: (useRemoteMeta && rem.baseUrl) ? rem.baseUrl : (loc.baseUrl || base.baseUrl),
           phase: useRemoteMeta && rem.phase ? rem.phase : loc.phase,
           qIndex: useRemoteMeta && typeof rem.qIndex === 'number' ? rem.qIndex : loc.qIndex,
+          questionStartedAt: (useRemoteMeta && typeof rem.questionStartedAt === 'number') ? rem.questionStartedAt : (loc.questionStartedAt || 0),
           revealedQuestions: Object.assign({}, loc.revealedQuestions || {}, rem.revealedQuestions || {}),
           settings: Object.assign(defaultSettings(), loc.settings || {}, useRemoteMeta ? (rem.settings || {}) : {}),
           customQuestions: (Array.isArray(rem.customQuestions) && rem.customQuestions.length >= (Array.isArray(loc.customQuestions) ? loc.customQuestions.length : 0))
@@ -737,6 +759,16 @@
 
         var q = (state.qIndex >= 0 && state.qIndex < questions.length) ? questions[state.qIndex] : null;
         document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length;
+        var hostTimerEl = document.getElementById('host-timer');
+        var hostRem = getRemainingSeconds(state);
+        if (hostTimerEl) {
+          if (cfg.timerActive && state.phase === 'question' && hostRem !== null) {
+            hostTimerEl.textContent = hostRem + 's';
+            hostTimerEl.classList.remove('hidden');
+          } else {
+            hostTimerEl.classList.add('hidden');
+          }
+        }
         document.getElementById('host-question').textContent = q ? q.text + ' (Juist: ' + q.correct + ')' : 'Nog geen actieve vraag';
         document.getElementById('host-meta').textContent =
           'Categorie: ' + (q ? q.category : cfg.categories.join(', ')) +
@@ -842,6 +874,10 @@
             document.querySelectorAll('.ans-btn').forEach(function (b) {
               b.addEventListener('click', function () {
                 if (state.phase !== 'question') return;
+                if (cfg.timerActive && isQuestionTimedOut(state, q.id)) {
+                  showToast('Tijd is om — antwoord niet meer geaccepteerd.', 'error');
+                  return;
+                }
                 var submittedAt = Date.now();
                 playTeam.answers = playTeam.answers || {};
                 playTeam.answers[q.id] = {
@@ -868,10 +904,33 @@
                 }
               });
             });
+            var remSec = getRemainingSeconds(state);
+            var timerEl = document.getElementById('play-timer');
+            if (timerEl) {
+              if (cfg.timerActive && state.phase === 'question' && remSec !== null) {
+                timerEl.textContent = remSec + 's';
+                timerEl.classList.remove('hidden');
+              } else {
+                timerEl.classList.add('hidden');
+              }
+            }
+            var timedOut = cfg.timerActive && remSec !== null && remSec <= 0 && !existingAns;
             var isRevealed = state.phase === 'revealed' || Boolean(state.revealedQuestions && state.revealedQuestions[q.id]);
-            document.getElementById('play-feedback').textContent = isRevealed
-              ? (existingAns && existingAns.answer === q.correct ? 'Goed! (+' + (cfg.pointsPerQuestion || 100) + ' pt)' : 'Helaas, juist is ' + q.correct)
-              : (existingAns ? 'Antwoord ' + existingAns.answer + ' opgeslagen' : 'Kies A, B, C of D');
+            var fbText = '';
+            if (timedOut && !existingAns) {
+              fbText = 'Tijd is om — het duurde te lang om nog te antwoorden.';
+            } else if (isRevealed) {
+              if (!existingAns) {
+                fbText = 'Geen antwoord ingevuld.';
+              } else if (existingAns.answer === q.correct) {
+                fbText = 'Goed! (+' + (cfg.pointsPerQuestion || 100) + ' pt)';
+              } else {
+                fbText = 'Helaas, juist is ' + q.correct;
+              }
+            } else {
+              fbText = existingAns ? 'Antwoord ' + existingAns.answer + ' opgeslagen' : 'Kies A, B, C of D';
+            }
+            document.getElementById('play-feedback').textContent = fbText;
           }
         }
 
@@ -1064,7 +1123,12 @@
         return count;
       }
 
-      document.getElementById('btn-start').addEventListener('click', function () { state.qIndex = 0; state.phase = 'question'; saveState(); });
+      document.getElementById('btn-start').addEventListener('click', function () {
+        state.qIndex = 0;
+        state.phase = 'question';
+        state.questionStartedAt = Date.now();
+        saveState();
+      });
       document.getElementById('btn-next').addEventListener('click', function () {
         var questions = getActiveQuestions(state);
         var currentQ = (state.qIndex >= 0 && state.qIndex < questions.length) ? questions[state.qIndex] : null;
@@ -1074,6 +1138,7 @@
         if (state.qIndex + 1 < questions.length) {
           state.qIndex += 1;
           state.phase = 'question';
+          state.questionStartedAt = Date.now();
           saveState();
           showToast('Vorige vraag verwerkt en scores bijgewerkt.', 'success');
         } else {
@@ -1081,6 +1146,7 @@
           gradeQuestions(questions);
           state.phase = 'lobby';
           state.qIndex = -1;
+          state.questionStartedAt = 0;
           saveState();
           showToast('Einde ronde: alle scores automatisch berekend!', 'success');
         }
@@ -1114,6 +1180,12 @@
       }
 
       setInterval(function () { pullRemoteState(false); }, 3000);
+      setInterval(function () {
+        var cfgNow = Object.assign(defaultSettings(), state.settings || {});
+        if (cfgNow.timerActive && state.phase === 'question') {
+          render();
+        }
+      }, 1000);
 
 
       document.getElementById('btn-import-paste').addEventListener('click', function () {
