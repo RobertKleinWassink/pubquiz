@@ -42,7 +42,7 @@
         <div class="flex items-center gap-2">
           <span class="font-black text-lg">Pubquiz Studio</span>
           <span id="badge-code" class="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-amber-400">QUIZ26</span>
-          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.18</span>
+          <span id="badge-version" class="hidden md:inline font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">v1.20</span>
           <span id="badge-title" class="text-xs text-slate-400 hidden sm:inline">· Pubquiz</span>
         </div>
         <div id="sync-label" class="text-xs text-amber-300">Sync: Lokaal (stel Apps Script URL in voor losse telefoons)</div>
@@ -202,7 +202,7 @@
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-300 mb-1">Punten per vraag</label>
-            <input id="cfg-points" type="number" min="10" max="1000" step="10" value="100" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono" />
+            <input id="cfg-points" type="number" min="1" max="1000" step="1" value="100" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono" />
           </div>
         </div>
 
@@ -211,10 +211,14 @@
           <div id="cfg-categories" class="flex flex-wrap gap-2"></div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-800">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-slate-800">
           <label class="flex items-center gap-2 text-sm">
             <input id="cfg-timer-active" type="checkbox" class="rounded" />
             <span>Timer actief</span>
+          </label>
+          <label class="flex items-center gap-2 text-sm">
+            <input id="cfg-auto-advance" type="checkbox" checked class="rounded" />
+            <span>Automatisch volgende vraag na tijd</span>
           </label>
           <label class="flex items-center gap-2 text-sm">
             <input id="cfg-speed-bonus" type="checkbox" class="rounded" />
@@ -392,6 +396,7 @@
           pointsPerQuestion: 100,
           categories: CATEGORIES.slice(),
           timerActive: false,
+          autoAdvance: true,
           speedBonus: false,
           pinRequired: true
         };
@@ -462,7 +467,7 @@
       function recalculateScores(targetState) {
         if (!targetState || !targetState.teams) return;
         var cfg = Object.assign(defaultSettings(), (targetState.settings) || {});
-        var pts = Number(cfg.pointsPerQuestion) || 100;
+        var pts = Number.isFinite(Number(cfg.pointsPerQuestion)) && Number(cfg.pointsPerQuestion) >= 1 ? Number(cfg.pointsPerQuestion) : 100;
         var revealed = targetState.revealedQuestions || {};
         var qMap = {};
         QUESTION_BANK.forEach(function (q) { qMap[q.id] = q; });
@@ -801,14 +806,19 @@
 
         document.getElementById('cfg-difficulty').value = cfg.difficulty || 'Gemengd';
         document.getElementById('cfg-time-limit').value = cfg.timeLimit || 30;
-        document.getElementById('cfg-points').value = cfg.pointsPerQuestion || 100;
+        var ptsInput = document.getElementById('cfg-points');
+        if (ptsInput && document.activeElement !== ptsInput) {
+          ptsInput.value = cfg.pointsPerQuestion || 100;
+        }
         document.getElementById('cfg-timer-active').checked = Boolean(cfg.timerActive);
+        var autoAdvEl = document.getElementById('cfg-auto-advance');
+        if (autoAdvEl) autoAdvEl.checked = cfg.autoAdvance !== false;
         document.getElementById('cfg-speed-bonus').checked = Boolean(cfg.speedBonus);
         document.getElementById('cfg-pin-required').checked = cfg.pinRequired !== false;
         renderCategoryCheckboxes();
 
         var q = (state.qIndex >= 0 && state.qIndex < questions.length) ? questions[state.qIndex] : null;
-        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.18';
+        document.getElementById('host-status').textContent = state.phase.toUpperCase() + ' · Vraag ' + Math.max(0, state.qIndex + 1) + '/' + questions.length + ' · v1.20';
         var hostTimerEl = document.getElementById('host-timer');
         var hostRem = getRemainingSeconds(state);
         if (hostTimerEl) {
@@ -1111,9 +1121,13 @@
           questionCount: desiredCount,
           difficulty: document.getElementById('cfg-difficulty').value || 'Gemiddeld',
           timeLimit: Math.max(5, Number(document.getElementById('cfg-time-limit').value) || 30),
-          pointsPerQuestion: Math.max(10, Number(document.getElementById('cfg-points').value) || 100),
+          pointsPerQuestion: (function () {
+            var raw = Number(document.getElementById('cfg-points').value);
+            return Number.isFinite(raw) && raw >= 1 ? raw : 100;
+          })(),
           categories: selectedCats,
           timerActive: document.getElementById('cfg-timer-active').checked,
+          autoAdvance: document.getElementById('cfg-auto-advance') ? document.getElementById('cfg-auto-advance').checked : true,
           speedBonus: document.getElementById('cfg-speed-bonus').checked,
           pinRequired: document.getElementById('cfg-pin-required').checked
         };
@@ -1262,9 +1276,35 @@
       }
 
       setInterval(function () { pullRemoteState(false); }, 3000);
+      var lastAutoAdvancedQ = '';
       setInterval(function () {
         var cfgNow = Object.assign(defaultSettings(), state.settings || {});
         if (cfgNow.timerActive && state.phase === 'question') {
+          var rem = getRemainingSeconds(state);
+          var questionsNow = getActiveQuestions(state);
+          var curQ = (state.qIndex >= 0 && state.qIndex < questionsNow.length) ? questionsNow[state.qIndex] : null;
+          if (cfgNow.autoAdvance !== false && rem !== null && rem <= 0 && curQ && view === 'host') {
+            var guardKey = state.questionStartedAt + '_' + curQ.id;
+            if (lastAutoAdvancedQ !== guardKey) {
+              lastAutoAdvancedQ = guardKey;
+              gradeQuestions([curQ]);
+              if (state.qIndex + 1 < questionsNow.length) {
+                state.qIndex += 1;
+                state.phase = 'question';
+                state.questionStartedAt = Date.now();
+                saveState();
+                showToast('Tijd om — automatisch naar vraag ' + (state.qIndex + 1) + '.', 'success');
+              } else {
+                gradeQuestions(questionsNow);
+                state.phase = 'lobby';
+                state.qIndex = -1;
+                state.questionStartedAt = 0;
+                saveState();
+                showToast('Einde ronde — scores automatisch berekend!', 'success');
+              }
+              return;
+            }
+          }
           render();
         }
       }, 1000);
